@@ -1,0 +1,22 @@
+# Multi-stage ARM64 build for AWS Lambda (provided.al2023) using cargo-lambda
+FROM ghcr.io/cargo-lambda/cargo-lambda:latest AS builder
+
+WORKDIR /workspace
+
+# Cache dependencies first
+COPY Cargo.toml Cargo.lock* ./
+RUN mkdir -p src && \
+    echo "pub fn _placeholder() {}" > src/lib.rs && \
+    echo "fn main() {}" > src/main.rs && \
+    cargo lambda build --release --arm64 --bin arrenda-api || true
+
+# Copy full source and migrations
+COPY src ./src
+COPY migrations ./migrations
+
+# Build static ARM64 musl bootstrap binary for AWS Lambda
+RUN cargo lambda build --release --arm64 --bin arrenda-api
+
+# Output stage containing only the Lambda bootstrap artifact
+FROM scratch AS export
+COPY --from=builder /workspace/target/lambda/arrenda-api/bootstrap /bootstrap

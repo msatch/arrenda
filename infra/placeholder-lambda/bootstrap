@@ -1,0 +1,5 @@
+#!/bin/sh
+# Placeholder bootstrap binary for local `cdk synth` when Rust/cargo is not installed.
+# In CI/CD, build the real Rust Lambdalith into `../backend/target/lambda/arrenda-api/bootstrap`.
+echo "Placeholder Arrendatario Express Lambda bootstrap"
+exit 1

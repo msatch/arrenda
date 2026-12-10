@@ -1,0 +1,50 @@
+[package]
+name = "arrenda-api"
+version = "0.1.0"
+edition = "2021"
+description = "Arrendatario Express — Clean-architecture Rust Lambdalith API"
+publish = false
+
+[lib]
+name = "arrenda_api"
+path = "src/lib.rs"
+
+[[bin]]
+name = "arrenda-api"
+path = "src/main.rs"
+
+[dependencies]
+# Web & AWS Lambda runtime
+axum = "0.7"
+lambda_http = "0.13"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "request-id"] }
+
+# Serialization & Error handling
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+async-trait = "0.1"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Domain primitives
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Database (PostgreSQL via SQLx)
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
+
+# AWS SDKs
+aws-config = "1"
+aws-sdk-s3 = "1"
+aws-sdk-dynamodb = "1"
+aws-sdk-ssm = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

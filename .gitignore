@@ -1,12 +1,35 @@
+# Dependencies
 node_modules/
-.next/
+
+# Rust / Cargo
+target/
+backend/target/
+**/*.rs.bk
+
+# AWS CDK
+cdk.out/
+infra/cdk.out/
+cdk.context.json
+infra/**/*.js.map
+infra/**/*.d.ts
+
+# Frontend / Vite builds
 dist/
+frontend/dist/
 build/
+.vite/
+
+# Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Logs & OS artifacts
 *.log
+npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Coverage & caches
 coverage/
 .turbo/
