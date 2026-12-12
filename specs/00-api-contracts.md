@@ -24,13 +24,15 @@
   - `POST /api/v1/auth/login` — Authenticates by `email` (`user_id`) + password hash (or dev/demo magic login in `dev` stage) and returns `{ "access_token": "...", "broker": Broker }`.
 
 ### 1.2 Public Token-Gated Routes (No Broker JWT)
+- `GET /api/v1/public/branding/:broker_id/:filename` — Validates `filename` (`logo.png` | `logo.jpg` | `logo.webp`) and returns a `307 Temporary Redirect` to a short-lived presigned S3 GET URL in `fichas` bucket.
 - `GET /api/v1/public/properties/:slug` — Public listing metadata + broker branding + `rules` for active properties (`status = 'active'`).
-- `POST /api/v1/public/properties/:slug/applications` — Submits 60s pre-qualification and creates `application` + `primary` `participant`, returning `resume_token`.
-- `GET /api/v1/public/apply/:resume_token` — Resumes applicant intake portal (application, property summary, participants, uploaded documents, checklist status).
-- `GET /api/v1/public/delegate/:delegate_token` — Opens private upload portal for a `co_applicant` or `aval` (exposes **only** that participant's checklist & documents, never the primary applicant's files).
-- `GET /api/v1/public/fichas/:share_token` — Returns landlord Ficha metadata (`pin_required`, `expired`, or full Ficha payload if no PIN is set).
-- `POST /api/v1/public/fichas/:share_token/unlock` — Verifies optional 4–6 digit PIN (rate-limited in DynamoDB) and returns short-lived Ficha view token or full Ficha payload.
-- `POST /api/v1/public/fichas/:share_token/decision` — Submits landlord decision (`approved` | `more_info` | `rejected`) + optional `landlord_comment`.
+- `POST /api/v1/public/properties/:slug/applications` — Submits 60s pre-qualification (plus optional Step A `consent_accepted`) and creates `application` + `primary` `participant`, returning `resume_token` and `soft_filter_reasons`.
+- `GET /api/v1/public/apply/:resume_token` — Resumes applicant intake portal (`application`, `property`, `broker`, `primary_participant`, `participants`, `documents`, `required_docs`, `delegate_summaries`).
+- `GET /api/v1/public/delegate/:delegate_token` — Opens private upload portal for a `co_applicant` or `aval` (exposes **only** that participant's `required_docs` & `documents` alongside `property` and `broker` branding—never the primary applicant's files).
+- `GET /api/v1/public/fichas/:share_token` — Returns landlord Ficha metadata (`pin_required`, `expired`, or full `FichaPayload` if no PIN is set).
+- `POST /api/v1/public/fichas/:share_token/unlock` — Verifies optional 4–6 digit PIN (rate-limited in DynamoDB) and returns `{ "pin_required": false, "expired": false, "ficha": FichaPayload, "view_token": "<hs256-jwt>" }`.
+- `GET /api/v1/public/fichas/:share_token/bundle` — Returns standardized supporting-document presigned GET URLs (`01_Cedula.pdf`, `02_Liquidaciones_1.pdf`, `03_AFP_12m.pdf`, `05_Dicom_CMF.pdf`); enforces `Authorization: Bearer <view_token>` whenever `pin_hash` is set.
+- `POST /api/v1/public/fichas/:share_token/decision` — Submits landlord decision (`approved` | `more_info` | `rejected`) + optional `landlord_comment`; enforces `Authorization: Bearer <view_token>` whenever `pin_hash` is set.
 
 ---
 
@@ -93,10 +95,10 @@
 - `GET /api/v1/public/fichas/:share_token/bundle` → `200 OK` `{ "files": [{ "display_name": "01_Cedula.pdf", "doc_type": "cedula", "download_url": "...", "expires_in_seconds": 600 }] }` (only when `include_raw_docs = true` and PIN verified).
 
 ### 2.9 Billing & Internal Retention (Phase 6)
-- `GET /api/v1/billing/summary` (Broker JWT) → `200 OK` `{ "plan_tier": PlanTier, "credits_remaining": number, "plans": PlanOffer[] }`
-- `POST /api/v1/billing/checkout` (Broker JWT) → `200 OK` `{ "checkout_id": string, "checkout_url": string, "provider": "mercadopago" | "flow", "amount_clp": number, "credits_to_grant": number, "status": string }`
-- `POST /api/v1/billing/webhooks/mercadopago` & `POST /api/v1/billing/webhooks/flow` (HMAC-SHA256 `X-Webhook-Signature` verified via `/arrenda/prod/billing/webhook-secret`, idempotent via DynamoDB) → `200 OK`
-- `POST /api/v1/internal/retention/reconcile` (`X-Internal-Secret` verified via `/arrenda/prod/internal/retention-secret`, triggered daily by EventBridge) → `200 OK` `{ "purged_documents_count": number, "reconciled_at": string }`
+- `GET /api/v1/billing/summary` (Broker JWT) → `200 OK` `{ "plan_tier": PlanTier, "credits_remaining": number, "plans": PlanOffer[] }` (each `PlanOffer` carries `{ "plan_tier", "name", "price_clp", "credits", "billing_period", "description" }`).
+- `POST /api/v1/billing/checkout` (Broker JWT) → `201 Created` `{ "checkout_id": string, "checkout_url": string, "provider": "mercadopago" | "flow", "amount_clp": number, "credits_to_grant": number, "status": string }`
+- `POST /api/v1/billing/webhooks/mercadopago` & `POST /api/v1/billing/webhooks/flow` (HMAC-SHA256 `X-Webhook-Signature` verified via `/arrenda/prod/billing/webhook-secret`, idempotent via DynamoDB; `prepago` packs preserve active `independiente`/`pro` tier) → `200 OK`
+- `POST /api/v1/internal/retention/reconcile` (`X-Internal-Secret` verified via `/arrenda/prod/internal/retention-secret`, triggered daily by EventBridge `source: "arrenda.retention"`) → `200 OK` `{ "purged_documents_count": number, "reconciled_at": string }`
 
 ### 2.10 Standard Error Response
 All `4xx`/`5xx` errors return:

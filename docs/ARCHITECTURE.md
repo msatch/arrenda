@@ -69,16 +69,18 @@ arrenda/
 │   │   ├── infrastructure/   # PostgreSQL, DynamoDB, S3, SSM, and LLM adapters
 │   │   └── http/             # Axum HTTP routers, DTOs, auth/tenant extractors (/api/v1/*)
 │   └── Cargo.toml
-├── frontend/                 # React + TypeScript + Vite + Material UI (neutral/token-ready)
+├── frontend/                 # React + TypeScript + Vite + Material UI (FinTech/Legal-Tech theme)
 ├── infra/                    # AWS CDK v2 (TypeScript) — single stack `arrenda-stack-prod`
 │   ├── bin/                  # CDK app entrypoint
 │   └── lib/
 │       ├── arrenda-stack.ts  # Single stack composing all modular constructs
 │       ├── constructs/       # Network, Data, Storage, Backend, Frontend constructs
 │       └── aspects/          # ResourceNameTagger (`Name: arrenda-stack-{resource_name}`)
+├── specs/                    # SDD canonical API contracts (`00`) & module specs (`01`–`06`)
 ├── docs/
 │   ├── ARCHITECTURE.md       # This document
-│   └── CICD.md               # GitHub Actions + AWS OIDC deployment pipeline
+│   ├── CICD.md               # GitHub Actions + AWS OIDC deployment pipeline
+│   └── HANDOFF.md            # Live prod environment inventory & next-session priorities
 ├── scripts/
 │   ├── bootstrap-ssm.ps1     # Windows PowerShell SSM parameter seeder
 │   └── bootstrap-ssm.sh      # POSIX Bash SSM parameter seeder
@@ -118,8 +120,8 @@ The backend is deployed as a **single Rust Lambdalith** behind API Gateway HTTP 
 
 ### Frontend (`frontend/` — React + TypeScript + Vite + MUI)
 - Static SPA served via CloudFront + private S3 bucket (OAC).
-- Neutral, theme-token-ready Material UI foundation so visual design, color palettes, and branding can evolve cleanly without refactoring component logic.
-- All API traffic goes through relative `/api/v1/*` paths on the same CloudFront origin, avoiding CORS complexity.
+- FinTech / Legal-Tech Material UI design system (`frontend/src/theme/index.ts`): deep navy (`#0F172A`), crisp white/slate surfaces (`#FFFFFF` / `#F8FAFC`), emerald primary actions (`#059669`), semantic traffic-light tokens (`pass` / `amber` / `red`), `Plus Jakarta Sans` + `Inter`, and `tabular-nums` on all financial figures.
+- All API traffic (including private broker branding logo redirects under `/api/v1/public/branding/:broker_id/:filename`) flows through relative `/api/v1/*` paths on the same CloudFront origin, avoiding CORS complexity.
 
 ---
 
@@ -134,16 +136,19 @@ The backend is deployed as a **single Rust Lambdalith** behind API Gateway HTTP 
 | **S3 (`web`)** | Static frontend SPA assets built by Vite. | `index.html`, `/assets/*` | Replaced on deploy + CloudFront invalidation. |
 | **SSM Parameter Store** | Centralized runtime configuration & secrets under `/arrenda/prod/*`. | `db/*`, `storage/*`, `dynamodb/table-name`, `app/cloudfront-url`, `llm/api-key`, `auth/jwt-secret`, `billing/webhook-secret`, `internal/retention-secret` | Versioned in AWS SSM (Standard tier = free). |
 
-### Canonical SSM Parameter Paths
-The single production environment (`prod`) reads configuration from:
-- `/arrenda/prod/db/{host,port,name,username,password}` (`password` as `SecureString`)
-- `/arrenda/prod/storage/{docs-bucket,fichas-bucket}`
-- `/arrenda/prod/dynamodb/table-name`
-- `/arrenda/prod/app/cloudfront-url`
-- `/arrenda/prod/llm/api-key` (`SecureString`)
-- `/arrenda/prod/auth/jwt-secret` (`SecureString`)
-- `/arrenda/prod/billing/webhook-secret` (`SecureString`)
-- `/arrenda/prod/internal/retention-secret` (`SecureString`)
+### Canonical SSM Parameter Paths & Ownership
+The single production environment (`prod`) reads 13 parameters under `/arrenda/prod/*`:
+- **8 CloudFormation-owned `String` parameters** (created automatically by `arrenda-stack-prod`; never pre-create manually):
+  - `/arrenda/prod/db/{host,port,name,username}`
+  - `/arrenda/prod/storage/{docs-bucket,fichas-bucket}`
+  - `/arrenda/prod/dynamodb/table-name`
+  - `/arrenda/prod/app/cloudfront-url`
+- **5 Pre-seeded `SecureString` secrets** (seeded via `scripts/bootstrap-ssm.{sh,ps1}` before the first `cdk deploy`):
+  - `/arrenda/prod/db/password`
+  - `/arrenda/prod/llm/api-key`
+  - `/arrenda/prod/auth/jwt-secret`
+  - `/arrenda/prod/billing/webhook-secret`
+  - `/arrenda/prod/internal/retention-secret`
 
 ---
 

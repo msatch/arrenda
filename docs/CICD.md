@@ -107,8 +107,8 @@ cat > deploy-policy.json << 'EOF'
         "s3:DeleteObject"
       ],
       "Resource": [
-        "arn:aws:s3:::arrenda-*-storage-frontendassetsbucket*",
-        "arn:aws:s3:::arrenda-*-storage-frontendassetsbucket*/*"
+        "arn:aws:s3:::arrenda-stack-prod-frontendfrontendassetsbucket*",
+        "arn:aws:s3:::arrenda-stack-prod-frontendfrontendassetsbucket*/*"
       ]
     },
     {
@@ -165,7 +165,7 @@ Set these as **Repository Variables** (not Secrets, since ARNs and regions are n
 ### 3.3 Secrets Policy (SSM Parameter Store as Single Source of Truth)
 - **Do NOT duplicate application secrets in GitHub Secrets.**
 - All runtime secrets and configuration (database credentials, LLM API keys, JWT signing keys, billing webhook secret, retention internal secret) live in **AWS SSM Parameter Store** under `/arrenda/prod/*` (`SecureString` encrypted with KMS).
-- **Pre-deploy prerequisite:** Before the first `cdk deploy`, run `scripts/bootstrap-ssm.ps1` (Windows) or `scripts/bootstrap-ssm.sh` (macOS/Linux) to seed `/arrenda/prod/db/password`, `/arrenda/prod/billing/webhook-secret`, `/arrenda/prod/internal/retention-secret`, and the other `/arrenda/prod/*` parameters—there is **zero AWS Secrets Manager dependency**.
+- **Pre-deploy prerequisite:** Before the first `cdk deploy`, run `scripts/bootstrap-ssm.ps1 -Generate` (Windows) or `./scripts/bootstrap-ssm.sh --generate` (macOS/Linux/WSL) to seed ONLY the **5 `SecureString` secrets** (`/arrenda/prod/db/password`, `/arrenda/prod/auth/jwt-secret`, `/arrenda/prod/llm/api-key`, `/arrenda/prod/billing/webhook-secret`, `/arrenda/prod/internal/retention-secret`). The 8 non-secret `String` parameters under `/arrenda/prod/*` are created and owned automatically by CloudFormation (`arrenda-stack-prod`)—there is **zero AWS Secrets Manager dependency**.
 - GitHub Actions never handles plaintext application secrets; the Lambda execution role reads `/arrenda/prod/*` directly at runtime.
 
 ---

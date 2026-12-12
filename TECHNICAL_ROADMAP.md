@@ -11,7 +11,7 @@
 |---|---|---|
 | **IaC & Ops** | AWS CDK v2 (TypeScript, `infra/`) + AWS CLI | Reproducible single production stack (`arrenda-stack-prod`) composed of modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`) with `"Name": "arrenda-stack-{resource_name}"` tagging and zero click-ops. |
 | **Backend API** | Rust Single Lambdalith (`backend/`, crate `arrenda-api`, `arrenda-prod-api`, Axum + `lambda_http`, ARM64 `provided.al2023`) behind API Gateway HTTP API (v2) | Sub-100ms cold starts, minimal RAM cost, strong type safety, and single-binary deployment under `/api/v1/*`. |
-| **Frontend SPA** | React + TypeScript + Vite + Material UI (`frontend/`) | Fast, mobile-first SPA served via CloudFront + private S3 (OAC). Neutral, token-ready MUI boilerplate until visual design is finalized. |
+| **Frontend SPA** | React + TypeScript + Vite + Material UI (`frontend/`) | Fast, mobile-first SPA served via CloudFront + private S3 (OAC) with a Stripe/Fintoc/Linear-inspired FinTech/Legal-Tech MUI design system (`Plus Jakarta Sans`, `Inter`, `tabular-nums`). |
 | **Relational DB** | RDS PostgreSQL 16 (`arrenda-prod-pg`, `db.t4g.micro`, Single-AZ, gp3 20 GB, `rds.force_ssl=1`, `natGateways: 0` default, opt-in `-c privateRds=true`) | Cheapest managed Postgres for relational source-of-truth entities and broker dashboards. |
 | **Hot / Ephemeral State** | DynamoDB (`arrenda-prod-state`, `PAY_PER_REQUEST`, `PK`/`SK` + `GSI1` + TTL + PITR) | Zero-idle-cost storage for intake sessions, private delegate links, async extraction job state, webhook idempotency, rate limits, and landlord share lookups. |
 | **File Storage & CDN** | Private S3 buckets (`frontend-assets`, `applicant-docs`, `fichas`) + CloudFront (OAC + `/api/*` routing) | Short-lived presigned URLs for sensitive IDs/paystubs + mandatory **30-day S3 lifecycle deletion** on `applicant-docs` (Ley 21.719). |
@@ -54,7 +54,7 @@ All endpoints live under `/api/v1/*`:
 
 ## 3. Phased Multi-Agent Build Plan
 
-### Phase 0 — Project Foundation & Shared Contracts *(Lead / Infra / Backend / Frontend / CI/CD)*
+### Phase 0 — Project Foundation & Shared Contracts ✅ *(Completed & Live in `prod`)*
 **Deliverables:**
 - AWS CDK v2 TypeScript single production stack (`arrenda-stack-prod`) with modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`), `"Name": "arrenda-stack-{resource_name}"` tagging Aspect, and SSM bootstrap scripts (`scripts/bootstrap-ssm.{ps1,sh}`).
 - Rust `arrenda-api` Clean Architecture scaffold (`Axum` + `lambda_http`) with `/api/v1/*` routes, SQL migrations for all 8 RDS tables, and Chilean domain primitives (RUT `mod 11` validator/formatter, CLP/UF arithmetic).
@@ -62,14 +62,14 @@ All endpoints live under `/api/v1/*`:
 - GitHub Actions OIDC CI/CD workflows.
 - **Done when:** `cdk synth` passes, Rust `cargo test` passes, frontend builds cleanly, and SSM contracts align across all stacks.
 
-### Phase 1 — Broker Onboarding & 30-Second Property Funnel *(Agent A — Broker Core)*
+### Phase 1 — Broker Onboarding & 30-Second Property Funnel ✅ *(Completed & Live in `prod`)*
 **Scope:** Broker-authenticated views under `/dashboard` and `/api/v1/brokers`, `/api/v1/properties`.
 - Auth flow (JWT) + broker branding profile (logo upload to S3, agency name, WhatsApp number).
 - Create/edit rental listing form with Chilean defaults (`3x`, *complemento*, *aval*, doc presets) + optional URL metadata prefill.
 - Unique public link generator (`/p/[slug]`) + 1-click customizable WhatsApp reply templates.
 - **Done when:** A broker can sign up, create a property in <30s, and copy a working application link + WhatsApp message.
 
-### Phase 2 — Mobile-First Applicant & Delegate Intake Portal *(Agent B — Intake Flow)*
+### Phase 2 — Mobile-First Applicant & Delegate Intake Portal ✅ *(Completed & Live in `prod`)*
 **Scope:** Public mobile-first routes under `/p/[slug]`, `/apply/[resumeToken]`, and `/delegate/[delegateToken]`.
 - 60-second pre-qualification wizard with instant soft-filtering against `properties.rules_json`.
 - Dynamic Chilean document checklist by `employment_type` (*Dependiente / Independiente / Extranjero*) with download help tooltips and explicit Ley 21.719 consent notice.
@@ -77,7 +77,7 @@ All endpoints live under `/api/v1/*`:
 - Direct-to-S3 short-lived presigned uploads (PDF + mobile camera) with progress tracking and save-and-resume.
 - **Done when:** An applicant + *aval* can complete an entire application on a mobile viewport and resume cleanly across reloads.
 
-### Phase 3 — Document Extraction & Deterministic Cross-Verification *(Agent C — Verification Pipeline)*
+### Phase 3 — Document Extraction & Deterministic Cross-Verification ✅ *(Completed & Live in `prod`)*
 **Scope:** Async processing in `backend/` and DynamoDB job state tracking.
 - Instant sanity classifier on upload (readability + document type check + missing month detection).
 - Strict-schema LLM Vision extractors for: `cedula`, `liquidacion`, `afp_12m`, `carpeta_sii` / `f22` / `boletas`, and `dicom_cmf`.
@@ -89,7 +89,7 @@ All endpoints live under `/api/v1/*`:
 - Anonymized synthetic test fixtures covering clean, inconsistent, and tampered Chilean cases.
 - **Done when:** All deterministic Rust rules pass unit tests and synthetic Chilean sample PDFs produce accurate structured extractions + alerts.
 
-### Phase 4 — Broker Triage Dashboard & Side-by-Side Comparison *(Agent D — Review UX)*
+### Phase 4 — Broker Triage Dashboard & Side-by-Side Comparison ✅ *(Completed & Live in `prod`)*
 **Scope:** Broker review routes under `/dashboard/properties/[id]`.
 - Pipeline board (`Pre-calificando` → `Docs Incompletos` → `Listo para Revisar` → `Enviado` → `Aprobado / Descartado`).
 - Split-screen verification view: original PDF/image viewer (via short-lived S3 presigned URL) alongside extracted values + broker override/dismissal notes.
@@ -97,14 +97,14 @@ All endpoints live under `/api/v1/*`:
 - Side-by-side multi-candidate comparison table.
 - **Done when:** A broker can triage 5 applicants, dismiss a justified amber alert with a note, and compare top 2 candidates side by side.
 
-### Phase 5 — Branded "Ficha del Postulante" & Landlord Portal *(Agent E — Deliverable & Virality)*
+### Phase 5 — Branded "Ficha del Postulante" & Landlord Portal ✅ *(Completed & Live in `prod`)*
 **Scope:** PDF generator + public shareable landlord view under `/ficha/[shareToken]` and `/api/v1/fichas`.
 - High-craft 1-page printable **Ficha del Postulante** PDF stored in S3 `fichas` (broker logo, verdict banner, financial breakdown, verification checks, broker commentary, optional subtle watermark on free/starter tiers).
 - Optional neatly renamed ZIP/merged-PDF backup bundle toggle.
 - Mobile-friendly landlord web view (optional PIN, auto-expiry via DynamoDB + RDS) with 1-click **"Aprobar / Pedir más info / Descartar"** buttons that notify the broker.
 - **Done when:** Generated PDF prints cleanly on 1 page with zero layout breaks, and landlord actions update application status + notify the broker.
 
-### Phase 6 — Billing, Privacy Auto-Cleanup & Launch Polish *(Agent F — Production)*
+### Phase 6 — Billing, Privacy Auto-Cleanup & Launch Polish ✅ *(Completed & Live in `prod`)*
 **Scope:** Monetization, compliance hygiene, and acquisition assets.
 - Plan gating (3 free full evaluations → Independiente / Pro / Prepago credits via Mercado Pago or Flow.cl webhooks).
 - Verify S3 30-day lifecycle deletion on `applicant-docs` + scheduled metadata reconciliation job preserving anonymized audit trails.
@@ -119,3 +119,9 @@ All endpoints live under `/api/v1/*`:
 - **Parallelizable right after Phase 0:** Phase 1 (Broker Core) + Phase 2 (Applicant Portal) + Phase 3 (Extraction & Verification Engine).
 - **Parallelizable after Phases 1–3:** Phase 4 (Broker Review UX) + Phase 5 (Ficha PDF & Landlord Portal).
 - **Final pass:** Phase 6 (Billing, Privacy Cleanup & Launch).
+
+---
+
+## 5. Post-V1 Operational Handoff
+
+All 6 phases above are implemented, contract-verified across Rust and React/TypeScript, and deployed on `arrenda-stack-prod`. For live AWS endpoints, production SSM LLM key activation, hosted payment gateway credentials, custom `.cl` domain setup, and next-session priorities, see **[`docs/HANDOFF.md`](docs/HANDOFF.md)**.
