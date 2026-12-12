@@ -80,7 +80,7 @@ impl Rut {
         let len = digits.len();
 
         for (idx, ch) in digits.chars().enumerate() {
-            if idx > 0 && (len - idx) % 3 == 0 {
+            if idx > 0 && (len - idx).is_multiple_of(3) {
                 with_dots.push('.');
             }
             with_dots.push(ch);

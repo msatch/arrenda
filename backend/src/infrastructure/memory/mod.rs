@@ -119,7 +119,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|p| p.broker_id == broker_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(items)
     }
 
@@ -179,7 +179,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|a| a.broker_id == broker_id && a.property_id == property_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(items)
     }
 
@@ -228,7 +228,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|p| p.application_id == application_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        items.sort_by_key(|a| a.created_at);
         Ok(items)
     }
 
@@ -257,7 +257,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|d| d.participant_id == participant_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| a.uploaded_at.cmp(&b.uploaded_at));
+        items.sort_by_key(|a| a.uploaded_at);
         Ok(items)
     }
 
@@ -278,7 +278,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|d| participant_ids.contains(&d.participant_id))
             .cloned()
             .collect();
-        items.sort_by(|a, b| a.uploaded_at.cmp(&b.uploaded_at));
+        items.sort_by_key(|a| a.uploaded_at);
         Ok(items)
     }
 
@@ -399,7 +399,7 @@ impl ArrendaRepository for InMemoryRepository {
             .filter(|s| s.application_id == application_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(items)
     }
 
