@@ -158,6 +158,7 @@ pub struct Participant {
 pub enum DocumentType {
     Cedula,
     Liquidacion,
+    #[serde(rename = "afp_12m")]
     Afp12m,
     Contrato,
     CarpetaSii,
