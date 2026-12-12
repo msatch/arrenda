@@ -23,6 +23,9 @@ pub struct AppConfig {
     pub cloudfront_url: Option<String>,
     pub llm_api_key: Option<String>,
     pub auth_jwt_secret: Option<String>,
+    pub google_client_id: Option<String>,
+    pub google_client_secret: Option<String>,
+    pub google_redirect_uri: Option<String>,
     pub billing_webhook_secret: Option<String>,
     pub retention_internal_secret: Option<String>,
 }
@@ -72,6 +75,23 @@ impl AppConfig {
             None => resolve_setting("JWT_SECRET", &stage, "auth/jwt-secret", ssm).await,
         };
 
+        let google_client_id =
+            resolve_setting("GOOGLE_CLIENT_ID", &stage, "auth/google-client-id", ssm).await;
+        let google_client_secret = resolve_setting(
+            "GOOGLE_CLIENT_SECRET",
+            &stage,
+            "auth/google-client-secret",
+            ssm,
+        )
+        .await;
+        let google_redirect_uri = resolve_setting(
+            "GOOGLE_REDIRECT_URI",
+            &stage,
+            "auth/google-redirect-uri",
+            ssm,
+        )
+        .await;
+
         let billing_webhook_secret = resolve_setting(
             "BILLING_WEBHOOK_SECRET",
             &stage,
@@ -101,6 +121,9 @@ impl AppConfig {
             cloudfront_url,
             llm_api_key,
             auth_jwt_secret,
+            google_client_id,
+            google_client_secret,
+            google_redirect_uri,
             billing_webhook_secret,
             retention_internal_secret,
         }
@@ -111,6 +134,35 @@ impl AppConfig {
             && self.db_name.is_some()
             && self.db_username.is_some()
             && self.db_password.is_some()
+    }
+
+    /// Returns true when both Google OAuth 2.0 Web Client ID and Client Secret are configured.
+    pub fn has_google_oauth(&self) -> bool {
+        let valid_id = self
+            .google_client_id
+            .as_deref()
+            .map(|v| !v.trim().is_empty() && !v.trim().starts_with("CHANGE_ME"))
+            .unwrap_or(false);
+        let valid_secret = self
+            .google_client_secret
+            .as_deref()
+            .map(|v| !v.trim().is_empty() && !v.trim().starts_with("CHANGE_ME"))
+            .unwrap_or(false);
+        valid_id && valid_secret
+    }
+
+    /// Returns the canonical OAuth 2.0 callback URI registered in Google Auth Platform.
+    pub fn google_redirect_uri(&self) -> String {
+        if let Some(ref custom) = self.google_redirect_uri {
+            let trimmed = custom.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        format!(
+            "{}/api/v1/auth/google/callback",
+            self.public_base_url().trim_end_matches('/')
+        )
     }
 
     /// Returns the configured JWT secret or a deterministic dev-only fallback.

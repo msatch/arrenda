@@ -30,6 +30,9 @@ fn build_test_app() -> axum::Router {
         cloudfront_url: Some("https://app.arrenda.test".to_string()),
         llm_api_key: None,
         auth_jwt_secret: Some("integration-test-jwt-secret".to_string()),
+        google_client_id: None,
+        google_client_secret: None,
+        google_redirect_uri: None,
         billing_webhook_secret: Some("test-webhook-secret".to_string()),
         retention_internal_secret: Some("test-retention-secret".to_string()),
     };
@@ -661,4 +664,397 @@ async fn phase6_billing_credit_gating_webhook_and_retention() {
         .unwrap();
     let resp = app.clone().oneshot(ok_ret).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn google_oauth_pkce_csrf_ticket_exchange_and_prehijack_protection() {
+    use async_trait::async_trait;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use rsa::pkcs1v15::SigningKey;
+    use rsa::signature::{SignatureEncoding, Signer};
+    use rsa::traits::PublicKeyParts;
+    use rsa::{RsaPrivateKey, RsaPublicKey};
+    use sha2::Sha256;
+    use tokio::sync::RwLock;
+
+    use arrenda_api::domain::error::DomainError;
+    use arrenda_api::infrastructure::auth::pkce_s256_challenge;
+    use arrenda_api::infrastructure::google_oauth::{
+        verify_google_id_token_with_jwks, GoogleCodeExchangeRequest, GoogleIdClaims, GoogleJwk,
+        GoogleJwks, GoogleOAuthProvider,
+    };
+
+    struct TestGoogleOidcIdp {
+        priv_key: RsaPrivateKey,
+        jwks: GoogleJwks,
+        last_expected_challenge: RwLock<Option<String>>,
+        next_user: RwLock<(String, String, Option<String>, Option<String>)>,
+    }
+
+    #[async_trait]
+    impl GoogleOAuthProvider for TestGoogleOidcIdp {
+        async fn exchange_code_and_verify(
+            &self,
+            req: &GoogleCodeExchangeRequest,
+        ) -> Result<GoogleIdClaims, DomainError> {
+            // Verify PKCE S256 verifier matches the challenge captured during /auth/google/start
+            if let Some(ref expected_challenge) = *self.last_expected_challenge.read().await {
+                if &pkce_s256_challenge(&req.code_verifier) != expected_challenge {
+                    return Err(DomainError::Unauthorized("PKCE mismatch".to_string()));
+                }
+            }
+            let (sub, email, name, hd) = self.next_user.read().await.clone();
+            let now = chrono::Utc::now().timestamp();
+            let header = json!({ "alg": "RS256", "kid": "test-google-kid-1", "typ": "JWT" });
+            let claims = json!({
+                "iss": "https://accounts.google.com",
+                "aud": req.client_id,
+                "sub": sub,
+                "email": email,
+                "email_verified": true,
+                "name": name,
+                "hd": hd,
+                "nonce": req.expected_nonce,
+                "iat": now,
+                "exp": now + 3600
+            });
+            let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap());
+            let p = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+            let signing_input = format!("{h}.{p}");
+            let signing_key = SigningKey::<Sha256>::new(self.priv_key.clone());
+            let sig = signing_key.sign(signing_input.as_bytes());
+            let id_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
+
+            verify_google_id_token_with_jwks(
+                &id_token,
+                &self.jwks,
+                &req.client_id,
+                &req.expected_nonce,
+                now,
+            )
+        }
+    }
+
+    let mut rng = rand::thread_rng();
+    let priv_key = RsaPrivateKey::new(&mut rng, 2048).unwrap();
+    let pub_key = RsaPublicKey::from(&priv_key);
+    let jwks = GoogleJwks {
+        keys: vec![GoogleJwk {
+            kid: "test-google-kid-1".to_string(),
+            kty: "RSA".to_string(),
+            alg: Some("RS256".to_string()),
+            key_use: Some("sig".to_string()),
+            n: URL_SAFE_NO_PAD.encode(pub_key.n().to_bytes_be()),
+            e: URL_SAFE_NO_PAD.encode(pub_key.e().to_bytes_be()),
+        }],
+    };
+
+    let mock_idp = Arc::new(TestGoogleOidcIdp {
+        priv_key,
+        jwks,
+        last_expected_challenge: RwLock::new(None),
+        next_user: RwLock::new((
+            "google-sub-998877".to_string(),
+            "valentina.corredora@gmail.com".to_string(),
+            Some("Valentina Rojas".to_string()),
+            None,
+        )),
+    });
+
+    let config = AppConfig {
+        stage: "test".to_string(),
+        port: 8080,
+        db_host: None,
+        db_port: 5432,
+        db_name: None,
+        db_username: None,
+        db_password: None,
+        docs_bucket: None,
+        fichas_bucket: None,
+        dynamodb_table_name: "arrenda-test-state".to_string(),
+        cloudfront_url: Some("https://app.arrenda.test".to_string()),
+        llm_api_key: None,
+        auth_jwt_secret: Some("integration-test-jwt-secret".to_string()),
+        google_client_id: Some("692365065424-testclient.apps.googleusercontent.com".to_string()),
+        google_client_secret: Some("GOCSPX-test-secret-value".to_string()),
+        google_redirect_uri: None,
+        billing_webhook_secret: Some("test-webhook-secret".to_string()),
+        retention_internal_secret: Some("test-retention-secret".to_string()),
+    };
+
+    let state = AppState::new(
+        config,
+        Arc::new(InMemoryRepository::new()),
+        Arc::new(InMemorySessionStore::new()),
+        Arc::new(LocalStubDocumentStorage::new()),
+        Arc::new(MockDocumentExtractor::new()),
+    )
+    .with_google_oauth(mock_idp.clone());
+    let app = build_router(state);
+
+    // 1. /auth/providers advertises Google OAuth enabled without leaking secrets
+    let (status, providers) =
+        send_json(&app, Method::GET, "/api/v1/auth/providers", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(providers["google_enabled"], true);
+
+    // Helper to extract query parameter from URL
+    fn query_param(url: &str, key: &str) -> Option<String> {
+        let query = url.split_once('?')?.1;
+        for part in query.split('&') {
+            if let Some((k, v)) = part.split_once('=') {
+                if k == key {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    // 2. Start OAuth flow -> verify PKCE S256, state, nonce, and HttpOnly binding cookie
+    let start_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/auth/google/start?return_to=/dashboard/properties/new")
+        .body(Body::empty())
+        .unwrap();
+    let start_resp = app.clone().oneshot(start_req).await.unwrap();
+    assert_eq!(start_resp.status(), StatusCode::FOUND);
+    assert_eq!(
+        start_resp.headers().get("cache-control").unwrap(),
+        "no-store"
+    );
+
+    let location = start_resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(location.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+    assert!(location.contains("code_challenge_method=S256"));
+    let oauth_state = query_param(&location, "state").unwrap();
+    let code_challenge = query_param(&location, "code_challenge").unwrap();
+    *mock_idp.last_expected_challenge.write().await = Some(code_challenge);
+
+    let set_cookie = start_resp
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Lax"));
+    assert!(set_cookie.contains("Secure"));
+    let cookie_pair = set_cookie.split(';').next().unwrap().to_string();
+
+    // 3. Login CSRF test: callback WITHOUT browser-binding cookie must fail & burn state!
+    let csrf_cb = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/api/v1/auth/google/callback?code=auth_code_1&state={oauth_state}"
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let csrf_resp = app.clone().oneshot(csrf_cb).await.unwrap();
+    assert_eq!(csrf_resp.status(), StatusCode::FOUND);
+    assert!(csrf_resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("/login?oauth_error=invalid_state"));
+
+    // Replaying the burned state even WITH the cookie must also fail (single-use state)
+    let replay_state_cb = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/api/v1/auth/google/callback?code=auth_code_1&state={oauth_state}"
+        ))
+        .header("cookie", &cookie_pair)
+        .body(Body::empty())
+        .unwrap();
+    let replay_state_resp = app.clone().oneshot(replay_state_cb).await.unwrap();
+    assert!(replay_state_resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("/login?oauth_error=invalid_state"));
+
+    // 4. Fresh OAuth handshake with valid cookie -> redirects to SPA with single-use ticket
+    let start_resp2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/auth/google/start?return_to=/dashboard/properties/new")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let loc2 = start_resp2
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let state2 = query_param(&loc2, "state").unwrap();
+    *mock_idp.last_expected_challenge.write().await = query_param(&loc2, "code_challenge");
+    let cookie2 = start_resp2
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+
+    let ok_cb = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(format!(
+                    "/api/v1/auth/google/callback?code=valid_google_code&state={state2}"
+                ))
+                .header("cookie", &cookie2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_cb.status(), StatusCode::FOUND);
+    let spa_loc = ok_cb
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(spa_loc.starts_with("https://app.arrenda.test/auth/google/callback?ticket="));
+    assert!(!spa_loc.contains("eyJ")); // No JWT leaked in redirect URL!
+    let ticket = query_param(&spa_loc, "ticket").unwrap();
+
+    // 5. Exchange single-use ticket for HS256 JWT + Broker (3 free credits)
+    let (ex_status, ex_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/google/exchange",
+        None,
+        Some(json!({ "ticket": ticket })),
+    )
+    .await;
+    assert_eq!(ex_status, StatusCode::OK);
+    assert_eq!(ex_body["return_to"], "/dashboard/properties/new");
+    assert_eq!(
+        ex_body["broker"]["user_id"],
+        "valentina.corredora@gmail.com"
+    );
+    assert_eq!(ex_body["broker"]["full_name"], "Valentina Rojas");
+    assert_eq!(ex_body["broker"]["credits_remaining"], 3);
+    let jwt = ex_body["access_token"].as_str().unwrap().to_string();
+
+    // Replaying the same ticket must return 401 UNAUTHORIZED
+    let (replay_status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/google/exchange",
+        None,
+        Some(json!({ "ticket": ticket })),
+    )
+    .await;
+    assert_eq!(replay_status, StatusCode::UNAUTHORIZED);
+
+    // Authenticated /brokers/me works with the issued JWT
+    let (me_status, me_body) =
+        send_json(&app, Method::GET, "/api/v1/brokers/me", Some(&jwt), None).await;
+    assert_eq!(me_status, StatusCode::OK);
+    assert_eq!(me_body["id"], ex_body["broker"]["id"]);
+
+    // 6. Pre-hijacking defense: existing password account on non-Workspace custom domain
+    //    must NOT be silently hijacked by an unhosted Google account (`hd == None`).
+    let (reg_status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "socio@corredora-custom.cl",
+            "password": "PasswordSegura123!",
+            "full_name": "Socio Original",
+            "whatsapp_phone": "+56911112222"
+        })),
+    )
+    .await;
+    assert_eq!(reg_status, StatusCode::CREATED);
+
+    *mock_idp.next_user.write().await = (
+        "google-sub-attacker".to_string(),
+        "socio@corredora-custom.cl".to_string(),
+        Some("Impostor".to_string()),
+        None, // No Workspace `hd` claim!
+    );
+
+    let start_resp3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/auth/google/start")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let loc3 = start_resp3
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let state3 = query_param(&loc3, "state").unwrap();
+    *mock_idp.last_expected_challenge.write().await = query_param(&loc3, "code_challenge");
+    let cookie3 = start_resp3
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+
+    let hijack_cb = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(format!(
+                    "/api/v1/auth/google/callback?code=code_3&state={state3}"
+                ))
+                .header("cookie", &cookie3)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hijack_cb.status(), StatusCode::FOUND);
+    assert!(hijack_cb
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("/login?oauth_error=account_exists_password"));
 }

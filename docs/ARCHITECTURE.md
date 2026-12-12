@@ -149,6 +149,10 @@ The single production environment (`prod`) reads 13 parameters under `/arrenda/p
   - `/arrenda/prod/auth/jwt-secret`
   - `/arrenda/prod/billing/webhook-secret`
   - `/arrenda/prod/internal/retention-secret`
+- **Optional Google OAuth 2.0 / OIDC `SecureString` parameters** (loaded automatically by `AppConfig` when present to enable *"Continuar con Google"*):
+  - `/arrenda/prod/auth/google-client-id`
+  - `/arrenda/prod/auth/google-client-secret`
+  - `/arrenda/prod/auth/google-redirect-uri` *(optional override; defaults to `{cloudfront_url}/api/v1/auth/google/callback`)*
 
 ---
 

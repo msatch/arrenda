@@ -82,7 +82,8 @@ impl From<DomainError> for ApiError {
             DomainError::Persistence(msg)
             | DomainError::Storage(msg)
             | DomainError::Configuration(msg)
-            | DomainError::Extraction(msg) => {
+            | DomainError::Extraction(msg)
+            | DomainError::ExternalService(msg) => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", msg)
             }
         }

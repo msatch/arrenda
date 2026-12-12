@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod config;
 pub mod dynamodb;
+pub mod google_oauth;
 pub mod llm;
 pub mod memory;
 pub mod postgres;

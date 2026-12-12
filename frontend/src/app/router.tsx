@@ -3,6 +3,7 @@ import { RequireBrokerAuth } from './auth';
 import { BrokerLayout } from '../shared/components/BrokerLayout';
 import { PublicFlowLayout } from '../shared/components/PublicFlowLayout';
 import { AuthPage } from '../features/broker/AuthPage';
+import { GoogleCallbackPage } from '../features/broker/GoogleCallbackPage';
 import { BillingPage } from '../features/broker/BillingPage';
 import { BrokerProfilePage } from '../features/broker/BrokerProfilePage';
 import { CheckoutStatusPage } from '../features/broker/CheckoutStatusPage';
@@ -29,6 +30,10 @@ export const routes: RouteObject[] = [
   {
     path: '/register',
     element: <AuthPage mode="register" />,
+  },
+  {
+    path: '/auth/google/callback',
+    element: <GoogleCallbackPage />,
   },
   {
     element: <RequireBrokerAuth />,

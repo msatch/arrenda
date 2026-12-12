@@ -8,20 +8,28 @@
 ## 1. Authentication & Authorization Model (V1)
 
 ### 1.1 Broker Routes (`/api/v1/brokers/*`, `/api/v1/properties/*`, `/api/v1/applications/*`, `/api/v1/fichas/*`)
-- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/prod/auth/jwt-secret` (SSM `SecureString`, env `JWT_SECRET`).
-- **JWT Claims:**
+- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/prod/auth/jwt-secret` (SSM `SecureString`, env `AUTH_JWT_SECRET` / `JWT_SECRET`), 24-hour TTL (`Cache-Control: no-store`).
+- **JWT Claims (RFC 8725 Hardened):**
   ```json
   {
+    "iss": "arrenda-api",
+    "aud": "arrenda-broker",
     "sub": "broker-uuid",
     "user_id": "email-or-external-id",
+    "jti": "token-uuid-v4",
     "exp": 1765400000,
     "iat": 1765313600
   }
   ```
+  *(Note: Landlord PIN-unlocked Ficha `view_token` JWTs use `aud: "arrenda-ficha-view"`, enforcing strict cross-audience isolation against broker routes.)*
 - **Tenant Isolation:** Every authenticated query derives `broker_id` strictly from `claims.sub` (never trusted from request body/query). Accessing another broker's resource returns `404 Not Found` (avoiding existence leaks).
-- **V1 Dev/MVP Auth Endpoints:**
+- **Auth Endpoints (Email/Password + Google OAuth 2.0 / OIDC + PKCE):**
+  - `GET /api/v1/auth/providers` — Returns `{ "google_enabled": boolean }` (`Cache-Control: no-store`).
   - `POST /api/v1/auth/register` — Creates a `brokers` row (`plan_tier = 'free'`, `credits_remaining = 3`) and returns `{ "access_token": "...", "broker": Broker }`.
-  - `POST /api/v1/auth/login` — Authenticates by `email` (`user_id`) + password hash (or dev/demo magic login in `dev` stage) and returns `{ "access_token": "...", "broker": Broker }`.
+  - `POST /api/v1/auth/login` — Authenticates by `email` (`user_id`) + salted SHA-256 password hash and returns `{ "access_token": "...", "broker": Broker }`.
+  - `GET /api/v1/auth/google/start?return_to=/dashboard` — Sanitizes `return_to`, stores 10-minute PKCE `S256` `code_verifier` + OIDC `nonce` + browser-binding hash in DynamoDB (`OAUTH_STATE#<state>`), sets an `HttpOnly; SameSite=Lax; Secure` binding cookie (`arrenda_oauth_binding`), and returns `302 Found` to `https://accounts.google.com/o/oauth2/v2/auth`.
+  - `GET /api/v1/auth/google/callback?code=...&state=...` — Burns the single-use `OAUTH_STATE#<state>`, validates the `HttpOnly` binding cookie (Login CSRF defense), exchanges `code` + `code_verifier` at `https://oauth2.googleapis.com/token`, cryptographically verifies Google's RS256 `id_token` against `https://www.googleapis.com/oauth2/v3/certs` (`alg`, `kid`, `iss`, `aud`, `exp`, `iat`, `nonce`, `email_verified`), safely links/creates the `Broker` by Google `sub` (preventing pre-hijacking of password accounts on non-Workspace custom domains), and redirects `302 Found` to `/auth/google/callback?ticket=<60s-single-use-ticket>` (never exposing JWTs in URLs).
+  - `POST /api/v1/auth/google/exchange` — Atomically burns `OAUTH_TICKET#<ticket>` and returns `{ "access_token": "...", "broker": Broker, "return_to": "/dashboard" }` (`Cache-Control: no-store`).
 
 ### 1.2 Public Token-Gated Routes (No Broker JWT)
 - `GET /api/v1/public/branding/:broker_id/:filename` — Validates `filename` (`logo.png` | `logo.jpg` | `logo.webp`) and returns a `307 Temporary Redirect` to a short-lived presigned S3 GET URL in `fichas` bucket.
@@ -127,6 +135,8 @@ Attributes: `pk` (String), `sk` (String), `gsi1pk` (String, optional), `gsi1sk` 
 | Landlord Share Lookup | `SHARE#<share_token>` | `META` | `APP#<application_id>` / `SHARE#<share_id>` | `share.expires_at` |
 | Billing Webhook Idempotency | `WEBHOOK#<provider>#<event_id>` | `PROCESSED` | — | 90 days |
 | Rate Limiting (PIN / Public POST) | `RATELIMIT#<scope>#<key>` | `WINDOW#<epoch_min>` | — | 15 minutes |
+| Google OAuth PKCE & Nonce State | `OAUTH_STATE#<state>` | `META` | — | 10 minutes (single-use) |
+| Google OAuth Callback Exchange Ticket | `OAUTH_TICKET#<ticket>` | `META` | — | 60 seconds (single-use) |
 
 ---
 

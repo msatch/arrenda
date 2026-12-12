@@ -39,6 +39,9 @@ pub enum DomainError {
     #[error("Error de extracción documental: {0}")]
     Extraction(String),
 
+    #[error("Error de proveedor externo: {0}")]
+    ExternalService(String),
+
     #[error("Funcionalidad aún no implementada: {0}")]
     NotImplemented(String),
 }

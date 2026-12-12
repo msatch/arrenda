@@ -2,12 +2,14 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
+  AUTH_EXPIRED_EVENT,
   clearStoredAuthToken,
   getStoredAuthToken,
   setStoredAuthToken,
@@ -44,6 +46,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setBrokerState(null);
   }, []);
+
+  useEffect(() => {
+    const handleExpired = () => {
+      logout();
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    };
+  }, [logout]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

@@ -23,6 +23,8 @@ pub struct Broker {
     pub credits_remaining: i32,
     #[serde(skip_serializing, default)]
     pub password_hash: Option<String>,
+    #[serde(skip_serializing, default)]
+    pub google_sub: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

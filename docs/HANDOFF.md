@@ -11,8 +11,8 @@
 
 All **Phases 0–6** of the V1 roadmap ([`TECHNICAL_ROADMAP.md`](../TECHNICAL_ROADMAP.md)) and all **7 specifications** ([`specs/README.md`](../specs/README.md)) are implemented, contract-aligned end-to-end between Rust and React/TypeScript, covered by automated tests, and deployed to AWS production:
 
-- **Phase 0 (Foundation):** Single AWS CDK stack (`arrenda-stack-prod`) with 5 modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`), `ResourceNameTagger` aspect, SecureString-only SSM bootstrap scripts (`scripts/bootstrap-ssm.{sh,ps1}`), SQLx PostgreSQL migrations (`0001`–`0003`), and GitHub Actions OIDC CI/CD (`.github/workflows/{ci,deploy-prod}.yml`).
-- **Module 1 (Broker & 30s Property Funnel):** JWT auth (`/register`, `/login`), broker branding profile + private S3 logo upload & `/api/v1/public/branding/:broker_id/:filename` presigned redirect, Chilean screening defaults (`3x`, *complemento*, *aval*, tenure, required docs), SSRF-safe best-effort portal URL metadata prefill, public `/p/:slug` link, and 1-click WhatsApp invite templates.
+- **Phase 0 (Foundation):** Single AWS CDK stack (`arrenda-stack-prod`) with 5 modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`), `ResourceNameTagger` aspect, SecureString-only SSM bootstrap scripts (`scripts/bootstrap-ssm.{sh,ps1}`), SQLx PostgreSQL migrations (`0001`–`0004`), and GitHub Actions OIDC CI/CD (`.github/workflows/{ci,deploy-prod}.yml`).
+- **Module 1 (Broker & 30s Property Funnel):** RFC 8725 hardened HS256 JWT auth (`/register`, `/login`) + Google OAuth 2.0 / OpenID Connect with PKCE (`S256`), `HttpOnly; SameSite=Lax` anti-CSRF cookie binding, RS256 JWKS verification, and 60s single-use ticket exchange (`/auth/google/{start,callback,exchange}`), broker branding profile + private S3 logo upload & `/api/v1/public/branding/:broker_id/:filename` presigned redirect, Chilean screening defaults (`3x`, *complemento*, *aval*, tenure, required docs), SSRF-safe best-effort portal URL metadata prefill, public `/p/:slug` link, and 1-click WhatsApp invite templates.
 - **Module 2 (Guided Applicant & Delegate Intake):** 60-second pre-qualification with deterministic soft-filtering, Ley 21.719 consent persistence, dynamic Chilean document checklists with *"¿Dónde lo descargo?"* tips, isolated private delegate links (`/delegate/:delegateToken`) for *Co-postulante* and *Aval*, direct-to-S3 presigned uploads, and save-and-resume (`/apply/:resumeToken`).
 - **Module 3 (Extraction & Deterministic Verification Engine):** `LlmVisionExtractor` supporting Google Gemini (`AIza...`) and OpenAI-compatible Vision (`sk-...` / `LLM_API_URL`) with strict JSON schemas, S3 object byte loading, DynamoDB `JOB#<docId>` tracking, missing sequential *liquidación* month feedback, offline `MockDocumentExtractor` fallback, and 100% deterministic Rust verification rules (`INCOME_RATIO`, `LIQUIDACION_AFP_EMPLOYER`, `LIQUIDACION_AFP_TAXABLE`, `IDENTITY_CONSISTENCY`, `AFP_CONTINUITY_TENURE`, `DOC_FRESHNESS_INTEGRITY`, `COMMERCIAL_STATUS`).
 - **Module 4 (Broker Triage & Comparison):** Per-property pipeline board (`/dashboard/properties/:id`), tailored 1-click missing-documents WhatsApp reminder (`wa.me` + copy), split-screen PDF/image presigned review workspace (`/dashboard/applications/:id`) with alert dismissal/override notes, manual stage selector, 0-credit Ficha preview modal, and 2–4 candidate side-by-side comparison table (`/dashboard/properties/:id/comparar`).
@@ -62,6 +62,37 @@ aws lambda update-function-configuration \
 ```
 
 *(Optional env overrides on `arrenda-prod-api`: `LLM_PROVIDER=gemini|openai`, `LLM_MODEL=...`, `LLM_API_URL=...`.)*
+
+### Priority 1B — Activate Google OAuth 2.0 Web Client Credentials in GCP & AWS SSM
+Google Sign-In (*"Continuar con Google"*) is implemented end-to-end with OAuth 2.0 Authorization Code + PKCE (`S256`), `HttpOnly; SameSite=Lax` CSRF binding, Google RS256 JWKS verification, and single-use ticket exchange. Because Google Auth Platform does not expose a `gcloud` API for consumer/Workspace Web Application OAuth 2.0 Client IDs (`gcloud iam oauth-clients` is Workforce Identity Federation only, and `gcloud iap oauth-clients` was retired in March 2026):
+
+1. Open **Google Auth Platform → Clients** in Google Cloud Console (e.g. project `macro-incline-418800` or `to1-501122`):  
+   `https://console.cloud.google.com/auth/clients?project=macro-incline-418800`
+2. Configure **Branding** (`https://console.cloud.google.com/auth/branding?project=macro-incline-418800`) if not yet set, then click **Create Client → Web application**:
+   - **Authorized JavaScript origins:** `https://d3mqmcxdijt5qh.cloudfront.net` and `http://localhost:5173`
+   - **Authorized redirect URIs:** `https://d3mqmcxdijt5qh.cloudfront.net/api/v1/auth/google/callback` and `http://localhost:5173/api/v1/auth/google/callback` *(or `http://localhost:8080/api/v1/auth/google/callback` when proxying directly)*
+3. Store the Client ID and Client Secret in AWS SSM Parameter Store (`us-east-1`):
+
+```bash
+aws ssm put-parameter \
+  --region us-east-1 \
+  --name "/arrenda/prod/auth/google-client-id" \
+  --type "SecureString" \
+  --value "<YOUR_GOOGLE_WEB_CLIENT_ID>.apps.googleusercontent.com" \
+  --overwrite
+
+aws ssm put-parameter \
+  --region us-east-1 \
+  --name "/arrenda/prod/auth/google-client-secret" \
+  --type "SecureString" \
+  --value "<YOUR_GOOGLE_WEB_CLIENT_SECRET>" \
+  --overwrite
+
+aws lambda update-function-configuration \
+  --region us-east-1 \
+  --function-name arrenda-prod-api \
+  --description "Reload Google OAuth SSM config $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+```
 
 ### Priority 2 — End-to-End Production Smoke Test & GTM Demo Recording (`FOUNDATION.md` §9–10)
 1. Register a real broker account on `https://d3mqmcxdijt5qh.cloudfront.net/register` and upload a broker logo on `/dashboard/perfil`.

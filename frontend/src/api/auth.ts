@@ -1,6 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
-import { apiRequest } from './client';
-import type { Broker } from '../shared/types/domain';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { API_BASE_URL, apiRequest } from './client';
+import type {
+  AuthProvidersResponse,
+  Broker,
+  GoogleExchangeResponse,
+} from '../shared/types/domain';
 
 export interface RegisterRequest {
   email: string;
@@ -36,6 +40,36 @@ export function loginBroker(payload: LoginRequest): Promise<AuthResponse> {
   });
 }
 
+export function fetchAuthProviders(): Promise<AuthProvidersResponse> {
+  return apiRequest<AuthProvidersResponse>('/api/v1/auth/providers', {
+    method: 'GET',
+    skipAuth: true,
+  });
+}
+
+export function exchangeGoogleTicket(ticket: string): Promise<GoogleExchangeResponse> {
+  return apiRequest<GoogleExchangeResponse>('/api/v1/auth/google/exchange', {
+    method: 'POST',
+    body: { ticket },
+    skipAuth: true,
+  });
+}
+
+export function getGoogleOAuthStartUrl(returnTo = '/dashboard'): string {
+  const safeReturnTo =
+    returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/dashboard';
+  return `${API_BASE_URL}/api/v1/auth/google/start?return_to=${encodeURIComponent(safeReturnTo)}`;
+}
+
+export function useAuthProvidersQuery() {
+  return useQuery({
+    queryKey: ['auth-providers'],
+    queryFn: fetchAuthProviders,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 export function useRegisterMutation() {
   return useMutation({
     mutationFn: registerBroker,
@@ -45,5 +79,11 @@ export function useRegisterMutation() {
 export function useLoginMutation() {
   return useMutation({
     mutationFn: loginBroker,
+  });
+}
+
+export function useGoogleExchangeMutation() {
+  return useMutation({
+    mutationFn: exchangeGoogleTicket,
   });
 }

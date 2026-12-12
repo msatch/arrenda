@@ -23,7 +23,8 @@ use crate::http::handlers::triage::{
 };
 use crate::http::state::AppState;
 use crate::infrastructure::auth::{
-    generate_token, hash_secret, sign_jwt, verify_jwt, verify_secret,
+    generate_token, hash_secret, sign_jwt_for_audience, verify_jwt_for_audience, verify_secret,
+    JWT_AUD_FICHA_VIEW,
 };
 
 const MAX_PIN_ATTEMPTS_PER_WINDOW: u64 = 5;
@@ -350,9 +351,10 @@ pub async fn unlock_public_ficha(
         return Err(ApiError::unauthorized("PIN incorrecto"));
     }
 
-    let view_token = sign_jwt(
+    let view_token = sign_jwt_for_audience(
         share.id,
         &format!("ficha:{share_token}"),
+        JWT_AUD_FICHA_VIEW,
         &state.config.jwt_secret(),
         FICHA_VIEW_TOKEN_TTL_SECS,
     )?;
@@ -543,7 +545,8 @@ fn verify_share_view_token_if_pin_set(
         .or_else(|| raw_auth.strip_prefix("bearer "))
         .ok_or_else(|| ApiError::unauthorized("Token de visualización inválido"))?;
 
-    let claims = verify_jwt(token.trim(), &state.config.jwt_secret())?;
+    let claims =
+        verify_jwt_for_audience(token.trim(), &state.config.jwt_secret(), JWT_AUD_FICHA_VIEW)?;
     let expected_scope = format!("ficha:{}", share.share_token);
     if claims.sub != share.id || claims.user_id != expected_scope {
         return Err(ApiError::unauthorized(

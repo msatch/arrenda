@@ -18,6 +18,10 @@ pub trait ArrendaRepository: Send + Sync {
     async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError>;
     async fn find_broker_by_id(&self, broker_id: Uuid) -> Result<Option<Broker>, DomainError>;
     async fn find_broker_by_user_id(&self, user_id: &str) -> Result<Option<Broker>, DomainError>;
+    async fn find_broker_by_google_sub(
+        &self,
+        google_sub: &str,
+    ) -> Result<Option<Broker>, DomainError>;
     async fn update_broker(&self, broker: &Broker) -> Result<Broker, DomainError>;
     async fn credit_broker_plan(
         &self,

@@ -171,6 +171,16 @@ export interface HealthResponse {
   timestamp: string;
 }
 
+export interface AuthProvidersResponse {
+  google_enabled: boolean;
+}
+
+export interface GoogleExchangeResponse {
+  access_token: string;
+  broker: Broker;
+  return_to: string;
+}
+
 export interface ApplicationSummary {
   id: string;
   property_id: string;

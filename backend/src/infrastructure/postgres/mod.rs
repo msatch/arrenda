@@ -104,6 +104,7 @@ fn map_broker(row: &PgRow) -> Result<Broker, DomainError> {
         plan_tier: enum_from_str::<PlanTier>(row.try_get::<&str, _>("plan_tier").map_err(db_err)?)?,
         credits_remaining: row.try_get("credits_remaining").map_err(db_err)?,
         password_hash: row.try_get("password_hash").map_err(db_err)?,
+        google_sub: row.try_get("google_sub").map_err(db_err)?,
         created_at: row.try_get("created_at").map_err(db_err)?,
     })
 }
@@ -238,8 +239,8 @@ fn map_share(row: &PgRow) -> Result<LandlordShare, DomainError> {
 impl ArrendaRepository for PostgresRepository {
     async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
         let row = sqlx::query(
-            "INSERT INTO brokers (id, user_id, full_name, agency_name, whatsapp_phone, logo_url, plan_tier, credits_remaining, password_hash, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
+            "INSERT INTO brokers (id, user_id, full_name, agency_name, whatsapp_phone, logo_url, plan_tier, credits_remaining, password_hash, google_sub, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",
         )
         .bind(broker.id)
         .bind(&broker.user_id)
@@ -250,6 +251,7 @@ impl ArrendaRepository for PostgresRepository {
         .bind(enum_to_str(&broker.plan_tier))
         .bind(broker.credits_remaining)
         .bind(&broker.password_hash)
+        .bind(&broker.google_sub)
         .bind(broker.created_at)
         .fetch_one(&self.pool)
         .await
@@ -275,15 +277,28 @@ impl ArrendaRepository for PostgresRepository {
         row.as_ref().map(map_broker).transpose()
     }
 
+    async fn find_broker_by_google_sub(
+        &self,
+        google_sub: &str,
+    ) -> Result<Option<Broker>, DomainError> {
+        let row = sqlx::query("SELECT * FROM brokers WHERE google_sub = $1")
+            .bind(google_sub)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(map_broker).transpose()
+    }
+
     async fn update_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
         let row = sqlx::query(
-            "UPDATE brokers SET full_name=$2, agency_name=$3, whatsapp_phone=$4, logo_url=$5 WHERE id=$1 RETURNING *",
+            "UPDATE brokers SET full_name=$2, agency_name=$3, whatsapp_phone=$4, logo_url=$5, google_sub=$6 WHERE id=$1 RETURNING *",
         )
         .bind(broker.id)
         .bind(&broker.full_name)
         .bind(&broker.agency_name)
         .bind(&broker.whatsapp_phone)
         .bind(&broker.logo_url)
+        .bind(&broker.google_sub)
         .fetch_one(&self.pool)
         .await
         .map_err(db_err)?;

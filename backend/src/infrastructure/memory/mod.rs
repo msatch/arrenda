@@ -51,6 +51,17 @@ impl ArrendaRepository for InMemoryRepository {
                 "Ya existe una cuenta registrada con ese correo".to_string(),
             ));
         }
+        if let Some(ref gsub) = broker.google_sub {
+            if guard
+                .brokers
+                .values()
+                .any(|b| b.google_sub.as_deref() == Some(gsub.as_str()))
+            {
+                return Err(DomainError::Conflict(
+                    "Ya existe una cuenta vinculada a esta identidad de Google".to_string(),
+                ));
+            }
+        }
         guard.brokers.insert(broker.id, broker.clone());
         Ok(broker.clone())
     }
@@ -67,6 +78,18 @@ impl ArrendaRepository for InMemoryRepository {
             .brokers
             .values()
             .find(|b| b.user_id.trim().to_lowercase() == norm)
+            .cloned())
+    }
+
+    async fn find_broker_by_google_sub(
+        &self,
+        google_sub: &str,
+    ) -> Result<Option<Broker>, DomainError> {
+        let guard = self.data.read().await;
+        Ok(guard
+            .brokers
+            .values()
+            .find(|b| b.google_sub.as_deref() == Some(google_sub))
             .cloned())
     }
 

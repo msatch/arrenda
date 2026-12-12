@@ -14,9 +14,19 @@ use crate::http::state::AppState;
 pub fn build_router(state: AppState) -> Router {
     let api_v1 = Router::new()
         .route("/health", get(health_handler))
-        // Auth
+        // Auth (Local + Google OAuth 2.0 / OIDC + PKCE)
+        .route("/auth/providers", get(auth_brokers::get_auth_providers))
         .route("/auth/register", post(auth_brokers::register))
         .route("/auth/login", post(auth_brokers::login))
+        .route("/auth/google/start", get(auth_brokers::google_oauth_start))
+        .route(
+            "/auth/google/callback",
+            get(auth_brokers::google_oauth_callback),
+        )
+        .route(
+            "/auth/google/exchange",
+            post(auth_brokers::google_oauth_exchange),
+        )
         // Billing & Retention (Phase 6)
         .route("/billing/summary", get(billing::get_summary))
         .route("/billing/checkout", post(billing::create_checkout))

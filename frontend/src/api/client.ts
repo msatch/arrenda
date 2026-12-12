@@ -1,10 +1,43 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 export const AUTH_TOKEN_STORAGE_KEY = 'arrenda_access_token';
+export const AUTH_EXPIRED_EVENT = 'arrenda:auth-expired';
+
+/**
+ * Checks whether a 3-segment JWT carries a numeric `exp` claim that has already passed.
+ * Non-JWT opaque tokens (such as test fixtures) return `false`.
+ */
+export function isJwtExpired(token: string): boolean {
+  const segments = token.split('.');
+  const payloadSegment = segments[1];
+  if (segments.length !== 3 || !payloadSegment) {
+    return false;
+  }
+  try {
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const json = window.atob(padded);
+    const payload = JSON.parse(json) as { exp?: unknown };
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now();
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export function getStoredAuthToken(): string | null {
   try {
-    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const raw = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    if (isJwtExpired(raw)) {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      return null;
+    }
+    return raw;
   } catch {
     return null;
   }
@@ -96,6 +129,13 @@ export async function apiRequest<T>(
     : await response.text();
 
   if (!response.ok) {
+    if (!skipAuth && response.status === 401) {
+      clearStoredAuthToken();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+      }
+    }
+
     const envelope = (payload && typeof payload === 'object'
       ? payload
       : null) as ApiErrorEnvelope | null;
