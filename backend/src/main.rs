@@ -16,7 +16,7 @@ use arrenda_api::infrastructure::llm::{LlmVisionExtractor, MockDocumentExtractor
 use arrenda_api::infrastructure::memory::{
     InMemoryRepository, InMemorySessionStore, LocalStubDocumentStorage,
 };
-use arrenda_api::infrastructure::postgres::{create_pg_pool, PostgresRepository};
+use arrenda_api::infrastructure::postgres::{create_pg_pool, run_migrations, PostgresRepository};
 use arrenda_api::infrastructure::s3::S3DocumentStorage;
 
 #[tokio::main]
@@ -40,7 +40,15 @@ async fn main() -> Result<(), lambda_http::Error> {
 
     let repo: Arc<dyn ArrendaRepository> = if config.has_database_config() {
         match create_pg_pool(&config).await {
-            Ok(pool) => Arc::new(PostgresRepository::new(pool)),
+            Ok(pool) => {
+                match run_migrations(&pool).await {
+                    Ok(()) => info!("PostgreSQL migrations verified"),
+                    Err(err) => {
+                        tracing::error!(error = %err, "Failed to run PostgreSQL migrations");
+                    }
+                }
+                Arc::new(PostgresRepository::new(pool))
+            }
             Err(err) => {
                 tracing::warn!(error = %err, "Falling back to InMemoryRepository");
                 Arc::new(InMemoryRepository::new())
@@ -66,7 +74,9 @@ async fn main() -> Result<(), lambda_http::Error> {
     };
 
     let extractor: Arc<dyn DocumentExtractor> = match config.llm_api_key.as_deref() {
-        Some(key) if !key.trim().is_empty() => Arc::new(LlmVisionExtractor::new(key)),
+        Some(key) if !key.trim().is_empty() && !key.trim().starts_with("CHANGE_ME") => {
+            Arc::new(LlmVisionExtractor::new(key))
+        }
         _ => Arc::new(MockDocumentExtractor::new()),
     };
 
