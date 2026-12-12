@@ -366,8 +366,14 @@ async fn phase6_billing_credit_gating_webhook_and_retention() {
     let broker_id = reg["broker"]["id"].as_str().unwrap().to_string();
 
     // Billing summary
-    let (status, summary) =
-        send_json(&app, Method::GET, "/api/v1/billing/summary", Some(&token), None).await;
+    let (status, summary) = send_json(
+        &app,
+        Method::GET,
+        "/api/v1/billing/summary",
+        Some(&token),
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(summary["credits_remaining"], 3);
     assert_eq!(summary["plans"].as_array().unwrap().len(), 4);

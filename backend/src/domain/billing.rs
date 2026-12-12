@@ -35,7 +35,8 @@ pub fn pricing_catalog() -> Vec<PlanOffer> {
             amount_clp: 34_900,
             credits_granted: 15,
             billing_cycle: "mensual",
-            description: "Hasta 15 evaluaciones completas al mes y Ficha del Postulante con tu marca.",
+            description:
+                "Hasta 15 evaluaciones completas al mes y Ficha del Postulante con tu marca.",
         },
         PlanOffer {
             plan_tier: PlanTier::Pro,
@@ -43,7 +44,8 @@ pub fn pricing_catalog() -> Vec<PlanOffer> {
             amount_clp: 69_900,
             credits_granted: 50,
             billing_cycle: "mensual",
-            description: "Hasta 50 evaluaciones al mes, comparación lado a lado y Ficha sin marca de agua.",
+            description:
+                "Hasta 50 evaluaciones al mes, comparación lado a lado y Ficha sin marca de agua.",
         },
         PlanOffer {
             plan_tier: PlanTier::Prepago,
@@ -51,7 +53,8 @@ pub fn pricing_catalog() -> Vec<PlanOffer> {
             amount_clp: 19_900,
             credits_granted: 5,
             billing_cycle: "prepago",
-            description: "5 evaluaciones válidas por 6 meses para corredores con menor volumen mensual.",
+            description:
+                "5 evaluaciones válidas por 6 meses para corredores con menor volumen mensual.",
         },
     ]
 }
@@ -103,7 +106,10 @@ mod tests {
     fn catalog_matches_chilean_pricing_tiers() {
         let catalog = pricing_catalog();
         assert_eq!(catalog.len(), 4);
-        assert_eq!(plan_offer(PlanTier::Independiente).unwrap().amount_clp, 34_900);
+        assert_eq!(
+            plan_offer(PlanTier::Independiente).unwrap().amount_clp,
+            34_900
+        );
         assert_eq!(plan_offer(PlanTier::Pro).unwrap().credits_granted, 50);
         assert_eq!(plan_offer(PlanTier::Prepago).unwrap().credits_granted, 5);
     }
