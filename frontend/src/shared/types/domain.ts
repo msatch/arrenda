@@ -2,6 +2,7 @@
  * Wire-format TypeScript DTOs aligned 1-to-1 with:
  * - `backend/src/domain/entities.rs`
  * - `backend/src/application/health_service.rs`
+ * - `specs/00-api-contracts.md`
  */
 
 export type PlanTier = 'free' | 'independiente' | 'pro' | 'prepago';
@@ -125,6 +126,15 @@ export interface Document {
   expires_at: string;
 }
 
+export interface Extraction {
+  id: string;
+  document_id: string;
+  schema_version: string;
+  confidence: number;
+  raw_json: Record<string, unknown>;
+  extracted_at: string;
+}
+
 export interface VerificationCheck {
   id: string;
   application_id: string;
@@ -159,4 +169,102 @@ export interface HealthResponse {
   stage: string;
   database_configured: boolean;
   timestamp: string;
+}
+
+export interface ApplicationSummary {
+  id: string;
+  property_id: string;
+  status: ApplicationStatus;
+  prequal_passed: boolean | null;
+  primary_name: string;
+  primary_rut: string | null;
+  employment_type: EmploymentType;
+  declared_income_clp: number | null;
+  verified_income_clp: number | null;
+  income_ratio: number | null;
+  docs_completed: number;
+  docs_required: number;
+  pass_count: number;
+  amber_count: number;
+  red_count: number;
+  landlord_decision: LandlordDecision | null;
+  desired_move_in_date: string | null;
+  has_pets: boolean;
+  created_at: string;
+}
+
+export interface VerificationSummary {
+  pass_count: number;
+  amber_count: number;
+  red_count: number;
+  verified_income_clp: number | null;
+  income_ratio: number | null;
+}
+
+export interface ApplicationDetail {
+  application: Application;
+  property: Property;
+  participants: Participant[];
+  documents: Document[];
+  extractions: Extraction[];
+  verification_checks: VerificationCheck[];
+  latest_share: LandlordShare | null;
+  summary?: VerificationSummary;
+}
+
+export interface CandidateComparison {
+  application_id: string;
+  primary_name: string;
+  status: ApplicationStatus;
+  employment_type: EmploymentType;
+  verified_income_clp: number | null;
+  income_ratio: number | null;
+  afp_months_paid: number | null;
+  commercial_status: string;
+  has_co_applicant: boolean;
+  has_aval: boolean;
+  desired_move_in_date: string | null;
+  has_pets: boolean;
+  active_amber_count: number;
+  active_red_count: number;
+  dismissed_count: number;
+}
+
+export interface MissingDocsMessage {
+  whatsapp_phone: string;
+  missing_docs: string[];
+  message_text: string;
+  whatsapp_url: string;
+}
+
+export interface PrefillPropertyResponse {
+  title: string | null;
+  comuna: string | null;
+  rent_amount: number | null;
+  rent_currency: RentCurrency | null;
+  common_expenses_clp: number | null;
+  pets_allowed: boolean | null;
+}
+
+export interface PresignViewResponse {
+  view_url: string;
+  expires_in_seconds: number;
+}
+
+export interface LogoUploadResponse {
+  upload_url: string;
+  logo_url: string;
+  expires_in_seconds: number;
+}
+
+export interface CreateFichaRequest {
+  pin: string | null;
+  include_raw_docs: boolean;
+  expires_in_days: number;
+}
+
+export interface CreateFichaResponse {
+  share: LandlordShare;
+  share_url: string;
+  whatsapp_message: string;
 }

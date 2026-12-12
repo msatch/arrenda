@@ -3,12 +3,17 @@ use std::sync::Arc;
 use crate::application::health_service::HealthService;
 use crate::application::property_service::PropertyService;
 use crate::application::verification_service::VerificationService;
+use crate::domain::ports::{ArrendaRepository, DocumentExtractor, DocumentStorage, SessionStore};
 use crate::infrastructure::config::AppConfig;
 
 /// Shared application state injected into Axum handlers.
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<AppConfig>,
+    pub repo: Arc<dyn ArrendaRepository>,
+    pub sessions: Arc<dyn SessionStore>,
+    pub storage: Arc<dyn DocumentStorage>,
+    pub extractor: Arc<dyn DocumentExtractor>,
     pub health_service: HealthService,
     pub property_service: PropertyService,
     pub verification_service: VerificationService,
@@ -17,12 +22,20 @@ pub struct AppState {
 impl AppState {
     pub fn new(
         config: AppConfig,
-        property_service: PropertyService,
-        verification_service: VerificationService,
+        repo: Arc<dyn ArrendaRepository>,
+        sessions: Arc<dyn SessionStore>,
+        storage: Arc<dyn DocumentStorage>,
+        extractor: Arc<dyn DocumentExtractor>,
     ) -> Self {
         let health_service = HealthService::new(config.stage.clone(), config.has_database_config());
+        let property_service = PropertyService::new(Arc::clone(&repo));
+        let verification_service = VerificationService::new();
         Self {
             config: Arc::new(config),
+            repo,
+            sessions,
+            storage,
+            extractor,
             health_service,
             property_service,
             verification_service,

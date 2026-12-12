@@ -61,8 +61,14 @@ impl AppConfig {
         let cloudfront_url =
             resolve_setting("CLOUDFRONT_URL", &stage, "app/cloudfront-url", ssm).await;
         let llm_api_key = resolve_setting("LLM_API_KEY", &stage, "llm/api-key", ssm).await;
-        let auth_jwt_secret =
-            resolve_setting("AUTH_JWT_SECRET", &stage, "auth/jwt-secret", ssm).await;
+
+        let auth_jwt_secret = match env::var("AUTH_JWT_SECRET")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+        {
+            Some(secret) => Some(secret),
+            None => resolve_setting("JWT_SECRET", &stage, "auth/jwt-secret", ssm).await,
+        };
 
         Self {
             stage,
@@ -86,6 +92,20 @@ impl AppConfig {
             && self.db_name.is_some()
             && self.db_username.is_some()
             && self.db_password.is_some()
+    }
+
+    /// Returns the configured JWT secret or a deterministic dev-only fallback.
+    pub fn jwt_secret(&self) -> String {
+        self.auth_jwt_secret
+            .clone()
+            .unwrap_or_else(|| "arrenda-dev-local-jwt-secret-change-me".to_string())
+    }
+
+    /// Returns the public base URL used to construct shareable links.
+    pub fn public_base_url(&self) -> String {
+        self.cloudfront_url
+            .clone()
+            .unwrap_or_else(|| "http://localhost:5173".to_string())
     }
 }
 

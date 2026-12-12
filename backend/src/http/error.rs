@@ -6,78 +6,93 @@ use serde::Serialize;
 use crate::domain::error::DomainError;
 
 #[derive(Debug, Serialize)]
-struct ErrorBody {
-    error: &'static str,
-    message: String,
+struct ErrorEnvelope {
+    error: ErrorDetail,
 }
 
-/// Structured HTTP error type converting `DomainError` into consistent JSON responses.
+#[derive(Debug, Serialize)]
+struct ErrorDetail {
+    code: &'static str,
+    message: String,
+    details: serde_json::Value,
+}
+
+/// Structured HTTP error type converting `DomainError` into Spec 00 §2.9 JSON responses.
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
+    details: serde_json::Value,
 }
 
 impl ApiError {
-    pub fn not_implemented(feature: impl Into<String>) -> Self {
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
-            status: StatusCode::NOT_IMPLEMENTED,
-            code: "not_implemented",
-            message: feature.into(),
+            status,
+            code,
+            message: message.into(),
+            details: serde_json::json!({}),
         }
+    }
+
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            message,
+        )
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
+    }
+
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", message)
+    }
+
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", message)
     }
 }
 
 impl From<DomainError> for ApiError {
     fn from(err: DomainError) -> Self {
         match err {
-            DomainError::NotFound(msg) => Self {
-                status: StatusCode::NOT_FOUND,
-                code: "not_found",
-                message: msg,
-            },
-            DomainError::Validation(msg) => Self {
-                status: StatusCode::BAD_REQUEST,
-                code: "validation_error",
-                message: msg,
-            },
-            DomainError::Conflict(msg) => Self {
-                status: StatusCode::CONFLICT,
-                code: "conflict",
-                message: msg,
-            },
-            DomainError::Unauthorized(msg) => Self {
-                status: StatusCode::UNAUTHORIZED,
-                code: "unauthorized",
-                message: msg,
-            },
-            DomainError::Forbidden(msg) => Self {
-                status: StatusCode::FORBIDDEN,
-                code: "forbidden",
-                message: msg,
-            },
-            DomainError::NotImplemented(msg) => Self {
-                status: StatusCode::NOT_IMPLEMENTED,
-                code: "not_implemented",
-                message: msg,
-            },
+            DomainError::NotFound(msg) => Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", msg),
+            DomainError::Validation(msg) => {
+                Self::new(StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", msg)
+            }
+            DomainError::Conflict(msg) => Self::new(StatusCode::CONFLICT, "CONFLICT", msg),
+            DomainError::Unauthorized(msg) => {
+                Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", msg)
+            }
+            DomainError::Forbidden(msg) => Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", msg),
+            DomainError::RateLimited(msg) => {
+                Self::new(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED", msg)
+            }
+            DomainError::Expired(msg) => Self::new(StatusCode::GONE, "EXPIRED", msg),
+            DomainError::NotImplemented(msg) => {
+                Self::new(StatusCode::NOT_IMPLEMENTED, "NOT_IMPLEMENTED", msg)
+            }
             DomainError::Persistence(msg)
             | DomainError::Storage(msg)
-            | DomainError::Configuration(msg) => Self {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                code: "internal_error",
-                message: msg,
-            },
+            | DomainError::Configuration(msg) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", msg)
+            }
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = ErrorBody {
-            error: self.code,
-            message: self.message,
+        let body = ErrorEnvelope {
+            error: ErrorDetail {
+                code: self.code,
+                message: self.message,
+                details: self.details,
+            },
         };
         (self.status, Json(body)).into_response()
     }

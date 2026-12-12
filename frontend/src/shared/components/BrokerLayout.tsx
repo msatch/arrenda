@@ -1,4 +1,4 @@
-import { Link as RouterLink, Outlet } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   AppBar,
   Box,
@@ -10,13 +10,39 @@ import {
 } from '@mui/material';
 import AddHomeOutlinedIcon from '@mui/icons-material/AddHomeOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import { useAuth } from '../../app/auth';
 
 export function BrokerLayout() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
+
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+      <AppBar
+        position="static"
+        color="default"
+        elevation={0}
+        sx={{ borderBottom: 1, borderColor: 'divider' }}
+      >
         <Toolbar>
-          <Container maxWidth="lg" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: { xs: 0 } }}>
+          <Container
+            maxWidth="lg"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: { xs: 0 },
+              gap: 2,
+              flexWrap: 'wrap',
+            }}
+          >
             <Typography
               variant="h6"
               component={RouterLink}
@@ -25,7 +51,7 @@ export function BrokerLayout() {
             >
               Arrendatario Express
             </Typography>
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
               <Button
                 component={RouterLink}
                 to="/dashboard"
@@ -43,6 +69,23 @@ export function BrokerLayout() {
                 size="small"
               >
                 Nuevo arriendo
+              </Button>
+              <Button
+                component={RouterLink}
+                to="/dashboard/perfil"
+                startIcon={<PersonOutlineIcon />}
+                color="inherit"
+                size="small"
+              >
+                Mi perfil
+              </Button>
+              <Button
+                onClick={handleLogout}
+                startIcon={<LogoutOutlinedIcon />}
+                color="inherit"
+                size="small"
+              >
+                Salir
               </Button>
             </Stack>
           </Container>

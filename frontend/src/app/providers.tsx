@@ -3,6 +3,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme } from '../theme';
 import { ErrorBoundary } from '../shared/components/ErrorBoundary';
+import { AuthProvider } from './auth';
 
 export interface AppProvidersProps {
   children: ReactNode;
@@ -27,7 +28,9 @@ export function AppProviders({ children, queryClient }: AppProvidersProps) {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <ErrorBoundary>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
       </ErrorBoundary>
     </ThemeProvider>
   );

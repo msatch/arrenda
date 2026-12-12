@@ -204,10 +204,12 @@ Configure two environments under **Settings → Environments** in `msatch/arrend
    - **Required reviewers:** At least 1 maintainer approval before the job starts and before the OIDC token for `prod` is ever minted.
 
 ### 3.2 Repository / Environment Variables
-Set these as **Variables** (not Secrets, since ARNs and regions are non-sensitive identifiers):
+Set these as **Repository Variables** (not Secrets, since ARNs and regions are non-sensitive identifiers):
 - `AWS_REGION`: e.g. `us-east-1` (defaults to `us-east-1` if unset).
 - `AWS_ROLE_ARN_DEV`: `arn:aws:iam::<AWS_ACCOUNT_ID>:role/arrenda-github-deploy-dev`
 - `AWS_ROLE_ARN_PROD`: `arn:aws:iam::<AWS_ACCOUNT_ID>:role/arrenda-github-deploy-prod`
+
+> **Safe Pre-OIDC Behavior:** Until `AWS_ROLE_ARN_DEV` is configured as a repository variable, `deploy-dev.yml` automatically skips the `deploy` job and runs a green `skip-notice` job so pushes to `main` stay green during initial setup.
 
 ### 3.3 Secrets Policy (SSM Parameter Store as Single Source of Truth)
 - **Do NOT duplicate application secrets in GitHub Secrets.**

@@ -1,9 +1,14 @@
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router-dom';
+import { RequireBrokerAuth } from './auth';
 import { BrokerLayout } from '../shared/components/BrokerLayout';
 import { PublicFlowLayout } from '../shared/components/PublicFlowLayout';
+import { AuthPage } from '../features/broker/AuthPage';
+import { BrokerProfilePage } from '../features/broker/BrokerProfilePage';
 import { DashboardPage } from '../features/broker/DashboardPage';
 import { CreatePropertyPage } from '../features/broker/CreatePropertyPage';
 import { PropertyDetailPage } from '../features/broker/PropertyDetailPage';
+import { ApplicationReviewPage } from '../features/broker/ApplicationReviewPage';
+import { CandidateComparisonPage } from '../features/broker/CandidateComparisonPage';
 import { PropertyIntakePage } from '../features/applicant/PropertyIntakePage';
 import { ResumeApplicationPage } from '../features/applicant/ResumeApplicationPage';
 import { DelegateUploadPage } from '../features/applicant/DelegateUploadPage';
@@ -15,11 +20,33 @@ export const routes: RouteObject[] = [
     element: <Navigate to="/dashboard" replace />,
   },
   {
-    element: <BrokerLayout />,
+    path: '/login',
+    element: <AuthPage mode="login" />,
+  },
+  {
+    path: '/register',
+    element: <AuthPage mode="register" />,
+  },
+  {
+    element: <RequireBrokerAuth />,
     children: [
-      { path: '/dashboard', element: <DashboardPage /> },
-      { path: '/dashboard/properties/new', element: <CreatePropertyPage /> },
-      { path: '/dashboard/properties/:id', element: <PropertyDetailPage /> },
+      {
+        element: <BrokerLayout />,
+        children: [
+          { path: '/dashboard', element: <DashboardPage /> },
+          { path: '/dashboard/perfil', element: <BrokerProfilePage /> },
+          { path: '/dashboard/properties/new', element: <CreatePropertyPage /> },
+          { path: '/dashboard/properties/:id', element: <PropertyDetailPage /> },
+          {
+            path: '/dashboard/properties/:id/comparar',
+            element: <CandidateComparisonPage />,
+          },
+          {
+            path: '/dashboard/applications/:id',
+            element: <ApplicationReviewPage />,
+          },
+        ],
+      },
     ],
   },
   {

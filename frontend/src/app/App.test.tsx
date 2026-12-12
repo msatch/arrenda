@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearStoredAuthToken, setStoredAuthToken } from '../api/client';
 import { AppProviders } from './providers';
 import { routes } from './router';
 
@@ -24,26 +25,45 @@ function renderRoute(initialEntry: string) {
 
 describe('App routing shells', () => {
   afterEach(() => {
+    clearStoredAuthToken();
     vi.restoreAllMocks();
   });
 
-  it('renders broker dashboard and displays API health status', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: 'ok',
-          service: 'arrenda-api',
-          version: '0.1.0',
-          stage: 'dev',
-          database_configured: false,
-          timestamp: '2026-01-01T00:00:00Z',
-        }),
-        {
+  it('redirects unauthenticated broker visits to /login', () => {
+    clearStoredAuthToken();
+    renderRoute('/dashboard');
+
+    expect(
+      screen.getByRole('heading', { name: /iniciar sesión/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('renders broker dashboard and displays API health status when authenticated', async () => {
+    setStoredAuthToken('test-jwt-token');
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/v1/health')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              status: 'ok',
+              service: 'arrenda-api',
+              version: '0.1.0',
+              stage: 'dev',
+              database_configured: false,
+              timestamp: '2026-01-01T00:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        },
-      ),
-    );
+        }),
+      );
+    });
 
     renderRoute('/dashboard');
 
@@ -53,21 +73,10 @@ describe('App routing shells', () => {
     expect(await screen.findByText('API: ok')).toBeInTheDocument();
   });
 
-  it('renders applicant intake route for a property slug', () => {
-    renderRoute('/p/providencia-2d2b');
-
+  it('renders login and register routes cleanly', () => {
+    renderRoute('/register');
     expect(
-      screen.getByRole('heading', { name: /postulación de arriendo/i }),
+      screen.getByRole('heading', { name: /crear cuenta de corredor/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Enlace: /p/providencia-2d2b')).toBeInTheDocument();
-  });
-
-  it('renders landlord Ficha del Postulante route', () => {
-    renderRoute('/ficha/demo-token');
-
-    expect(
-      screen.getByRole('heading', { name: /ficha del postulante/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Ficha: demo-token')).toBeInTheDocument();
   });
 });

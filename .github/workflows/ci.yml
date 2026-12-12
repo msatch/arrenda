@@ -62,14 +62,15 @@ jobs:
         with:
           workspaces: backend -> target
 
-      - name: Check formatting
-        run: cargo fmt --check
-
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run unit tests
         run: cargo test
+
+      - name: Check formatting
+        if: always()
+        run: cargo fmt --check
 
   infra:
     name: Infrastructure (AWS CDK)

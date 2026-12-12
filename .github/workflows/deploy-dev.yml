@@ -18,8 +18,18 @@ env:
   STACK_NAME: arrenda-stack-dev
 
 jobs:
+  skip-notice:
+    name: OIDC setup check (dev)
+    if: ${{ vars.AWS_ROLE_ARN_DEV == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print OIDC setup reminder
+        run: |
+          echo "::notice::Skipping Dev deployment because repository variable AWS_ROLE_ARN_DEV is not configured yet. Follow docs/CICD.md (§2-3) to complete one-time AWS OIDC setup."
+
   deploy:
     name: Build & Deploy (dev)
+    if: ${{ vars.AWS_ROLE_ARN_DEV != '' }}
     runs-on: ubuntu-latest
     environment: dev
     env:

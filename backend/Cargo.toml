@@ -26,6 +26,13 @@ serde_json = "1"
 thiserror = "2"
 async-trait = "0.1"
 
+# Pure-Rust Auth, Crypto & HTTP Client (zero native C deps for musl ARM64)
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
 # Observability
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
@@ -42,6 +49,10 @@ aws-config = "1"
 aws-sdk-s3 = "1"
 aws-sdk-dynamodb = "1"
 aws-sdk-ssm = "1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
 
 [profile.release]
 opt-level = "z"

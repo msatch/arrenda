@@ -65,7 +65,7 @@ export class BackendConstruct extends Construct {
       architecture: lambda.Architecture.ARM_64,
       handler: 'bootstrap',
       code: lambda.Code.fromAsset(resolveLambdaAssetPath()),
-      memorySize: 256,
+      memorySize: config.lambdaMemoryMb,
       timeout: Duration.seconds(30),
       ...vpcProps,
       environment: {

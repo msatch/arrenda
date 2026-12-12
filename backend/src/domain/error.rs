@@ -18,6 +18,12 @@ pub enum DomainError {
     #[error("Operación prohibida: {0}")]
     Forbidden(String),
 
+    #[error("Demasiados intentos: {0}")]
+    RateLimited(String),
+
+    #[error("Recurso expirado: {0}")]
+    Expired(String),
+
     #[error("Error de persistencia: {0}")]
     Persistence(String),
 

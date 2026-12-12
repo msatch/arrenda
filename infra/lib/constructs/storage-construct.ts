@@ -24,26 +24,25 @@ export class StorageConstruct extends Construct {
     const { config } = props;
     const autoDelete = !config.isProd;
 
+    const presignedCorsRule: s3.CorsRule = {
+      allowedMethods: [
+        s3.HttpMethods.PUT,
+        s3.HttpMethods.GET,
+        s3.HttpMethods.HEAD,
+      ],
+      allowedOrigins: config.corsAllowedOrigins,
+      allowedHeaders: ['*'],
+      exposedHeaders: ['ETag'],
+      maxAge: 3600,
+    };
+
     this.applicantDocsBucket = new s3.Bucket(this, 'ApplicantDocsBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: config.removalPolicy,
       autoDeleteObjects: autoDelete,
-      cors: [
-        {
-          allowedMethods: [
-            s3.HttpMethods.GET,
-            s3.HttpMethods.PUT,
-            s3.HttpMethods.POST,
-            s3.HttpMethods.HEAD,
-          ],
-          allowedOrigins: config.corsAllowedOrigins,
-          allowedHeaders: ['*'],
-          exposedHeaders: ['ETag'],
-          maxAge: 3600,
-        },
-      ],
+      cors: [presignedCorsRule],
       lifecycleRules: [
         {
           id: 'ley-21719-30-day-retention',
@@ -62,6 +61,7 @@ export class StorageConstruct extends Construct {
       enforceSSL: true,
       removalPolicy: config.removalPolicy,
       autoDeleteObjects: autoDelete,
+      cors: [presignedCorsRule],
     });
     Tags.of(this.fichasBucket).add('Name', 'arrenda-stack-fichas', {
       priority: 200,

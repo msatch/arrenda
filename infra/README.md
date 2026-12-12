@@ -11,7 +11,7 @@ All AWS resources deploy in **one consolidated CDK Stack** (`arrenda-stack-dev` 
 | `NetworkConstruct` | VPC (2 AZs, Public + Isolated subnets; Private egress in `prod`) & Security Groups | `natGateways: 0` + `privateRds: false` in `dev` (~$0 NAT cost); `privateRds: true` + NAT in `prod`; `Name: arrenda-stack-vpc` |
 | `DataConstruct` | RDS PostgreSQL 16 (`db.t4g.micro`, Single-AZ, GP3) + DynamoDB (`PAY_PER_REQUEST`, GSI1, TTL) | `rds.force_ssl = 1`, pure SSM Parameter Store (`/arrenda/{stage}/db/password` SecureString, $0 Secrets Manager); `Name: arrenda-stack-postgres` & `arrenda-stack-state-table` |
 | `StorageConstruct` | Private S3 buckets (`applicant-docs`, `fichas`) | Mandatory **30-day lifecycle expiration** on `applicant-docs` (Ley 21.719), `BlockPublicAccess.BLOCK_ALL`, `enforceSSL`; `Name: arrenda-stack-applicant-docs` & `arrenda-stack-fichas` |
-| `BackendConstruct` | Single Rust Lambdalith (`provided.al2023`, `arm64`, 256MB) + API Gateway HTTP API v2 | Falls back to `placeholder-lambda/` when Rust binary isn't built locally; `Name: arrenda-stack-api-lambda` & `arrenda-stack-http-api` |
+| `BackendConstruct` | Single Rust Lambdalith (`provided.al2023`, `arm64`, 512MB) + API Gateway HTTP API v2 | Falls back to `placeholder-lambda/` when Rust binary isn't built locally; `Name: arrenda-stack-api-lambda` & `arrenda-stack-http-api` |
 | `FrontendConstruct` | CloudFront Distribution + private `frontend-assets` S3 bucket with OAC + `/api/*` proxy | Auto-attached OAC `AWS::S3::BucketPolicy`, single-origin SPA + API, 403/404 -> `/index.html`; `Name: arrenda-stack-cloudfront` & `arrenda-stack-frontend-assets` |
 
 ## Quickstart

@@ -3,4 +3,5 @@
 pub mod chile;
 pub mod entities;
 pub mod error;
+pub mod extraction;
 pub mod ports;

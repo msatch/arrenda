@@ -24,6 +24,7 @@ export interface StageConfig {
   readonly rdsBackupRetentionDays: number;
   readonly rdsDeletionProtection: boolean;
   readonly dynamoPitr: boolean;
+  readonly lambdaMemoryMb: number;
   readonly removalPolicy: RemovalPolicy;
   readonly corsAllowedOrigins: string[];
 }
@@ -49,6 +50,7 @@ export function getStageConfig(
     rdsBackupRetentionDays: isProd ? 7 : 1,
     rdsDeletionProtection: isProd,
     dynamoPitr: isProd,
+    lambdaMemoryMb: 512,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     corsAllowedOrigins: isProd
       ? ['https://app.arrendatarioexpress.cl']

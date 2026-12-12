@@ -21,6 +21,8 @@ pub struct Broker {
     pub logo_url: Option<String>,
     pub plan_tier: PlanTier,
     pub credits_remaining: i32,
+    #[serde(skip_serializing, default)]
+    pub password_hash: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -84,8 +86,6 @@ pub struct Property {
     pub source_url: Option<String>,
     pub title: String,
     pub comuna: String,
-    /// Monthly rent amount in CLP (integer) or UF (integer cents / scaled by caller;
-    /// for UF properties, `rent_amount` stores whole UF or centésimos as agreed by the UI).
     pub rent_amount: i64,
     pub rent_currency: RentCurrency,
     pub common_expenses_clp: i64,
@@ -167,6 +167,36 @@ pub enum DocumentType {
     DicomCmf,
 }
 
+impl DocumentType {
+    pub fn display_label_es(self) -> &'static str {
+        match self {
+            Self::Cedula => "Cédula de Identidad vigente",
+            Self::Liquidacion => "Liquidaciones de sueldo (últimos 3 meses)",
+            Self::Afp12m => "Certificado de 12 cotizaciones AFP",
+            Self::Contrato => "Contrato de trabajo o Certificado de Antigüedad",
+            Self::CarpetaSii => "Carpeta Tributaria electrónica del SII",
+            Self::F22 => "Declaración de Renta (Formulario 22)",
+            Self::Boletas => "Resumen de Boletas de Honorarios",
+            Self::F29 => "Formularios 29 (IVA)",
+            Self::DicomCmf => "Informe Comercial (Dicom / CMF)",
+        }
+    }
+
+    pub fn bundle_filename_prefix(self) -> &'static str {
+        match self {
+            Self::Cedula => "01_Cedula",
+            Self::Liquidacion => "02_Liquidaciones",
+            Self::Afp12m => "03_AFP_12m",
+            Self::Contrato => "04_Contrato",
+            Self::CarpetaSii => "04_Carpeta_SII",
+            Self::F22 => "04_F22",
+            Self::Boletas => "04_Boletas",
+            Self::F29 => "04_F29",
+            Self::DicomCmf => "05_Dicom_CMF",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentUploadStatus {
@@ -189,6 +219,17 @@ pub struct Document {
     pub rejection_reason: Option<String>,
     pub uploaded_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Extraction {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub broker_id: Uuid,
+    pub schema_version: String,
+    pub raw_json: serde_json::Value,
+    pub confidence: f32,
+    pub extracted_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +269,7 @@ pub struct LandlordShare {
     pub application_id: Uuid,
     pub broker_id: Uuid,
     pub share_token: String,
+    #[serde(skip_serializing, default)]
     pub pin_hash: Option<String>,
     pub include_raw_docs: bool,
     pub expires_at: DateTime<Utc>,

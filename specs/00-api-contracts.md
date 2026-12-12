@@ -1,0 +1,153 @@
+# Spec 00 — Canonical API, Auth, Storage & Extraction Contracts
+
+> **Ground Truth:** Aligned 1-to-1 with `backend/migrations/0001_initial_schema.sql`, `backend/src/domain/entities.rs`, `frontend/src/shared/types/domain.ts`, and `docs/ARCHITECTURE.md`.
+> **Wire Convention:** JSON `snake_case` everywhere. Timestamps in ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`). Dates in `YYYY-MM-DD`. UUIDs as lowercase hyphenated strings.
+
+---
+
+## 1. Authentication & Authorization Model (V1)
+
+### 1.1 Broker Routes (`/api/v1/brokers/*`, `/api/v1/properties/*`, `/api/v1/applications/*`, `/api/v1/fichas/*`)
+- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/{stage}/auth/jwt-secret` (SSM `SecureString`, env `JWT_SECRET`).
+- **JWT Claims:**
+  ```json
+  {
+    "sub": "broker-uuid",
+    "user_id": "email-or-external-id",
+    "exp": 1765400000,
+    "iat": 1765313600
+  }
+  ```
+- **Tenant Isolation:** Every authenticated query derives `broker_id` strictly from `claims.sub` (never trusted from request body/query). Accessing another broker's resource returns `404 Not Found` (avoiding existence leaks).
+- **V1 Dev/MVP Auth Endpoints:**
+  - `POST /api/v1/auth/register` — Creates a `brokers` row (`plan_tier = 'free'`, `credits_remaining = 3`) and returns `{ "access_token": "...", "broker": Broker }`.
+  - `POST /api/v1/auth/login` — Authenticates by `email` (`user_id`) + password hash (or dev/demo magic login in `dev` stage) and returns `{ "access_token": "...", "broker": Broker }`.
+
+### 1.2 Public Token-Gated Routes (No Broker JWT)
+- `GET /api/v1/public/properties/:slug` — Public listing metadata + broker branding + `rules` for active properties (`status = 'active'`).
+- `POST /api/v1/public/properties/:slug/applications` — Submits 60s pre-qualification and creates `application` + `primary` `participant`, returning `resume_token`.
+- `GET /api/v1/public/apply/:resume_token` — Resumes applicant intake portal (application, property summary, participants, uploaded documents, checklist status).
+- `GET /api/v1/public/delegate/:delegate_token` — Opens private upload portal for a `co_applicant` or `aval` (exposes **only** that participant's checklist & documents, never the primary applicant's files).
+- `GET /api/v1/public/fichas/:share_token` — Returns landlord Ficha metadata (`pin_required`, `expired`, or full Ficha payload if no PIN is set).
+- `POST /api/v1/public/fichas/:share_token/unlock` — Verifies optional 4–6 digit PIN (rate-limited in DynamoDB) and returns short-lived Ficha view token or full Ficha payload.
+- `POST /api/v1/public/fichas/:share_token/decision` — Submits landlord decision (`approved` | `more_info` | `rejected`) + optional `landlord_comment`.
+
+---
+
+## 2. Canonical REST Endpoints (`/api/v1/*`)
+
+### 2.1 Health
+- `GET /api/v1/health` → `200 OK`
+  ```json
+  {
+    "status": "ok",
+    "service": "arrenda-api",
+    "version": "0.1.0",
+    "stage": "dev",
+    "database_configured": true,
+    "timestamp": "2026-12-10T20:00:00Z"
+  }
+  ```
+
+### 2.2 Brokers (Module 1)
+- `GET /api/v1/brokers/me` → `200 OK` (`Broker`)
+- `PATCH /api/v1/brokers/me` → `200 OK` (`Broker`) — Updates `full_name`, `agency_name`, `whatsapp_phone`, `logo_url`.
+- `POST /api/v1/brokers/me/logo-upload` → `200 OK` `{ "upload_url": "...", "logo_url": "...", "expires_in_seconds": 300 }`
+
+### 2.3 Properties (Module 1)
+- `GET /api/v1/properties?status=active` → `200 OK` `{ "items": Property[] }`
+- `POST /api/v1/properties` → `201 Created` (`Property`)
+- `GET /api/v1/properties/:id` → `200 OK` (`Property`)
+- `PATCH /api/v1/properties/:id` → `200 OK` (`Property`)
+- `POST /api/v1/properties/prefill-url` → `200 OK` `{ "title": "...", "comuna": "...", "rent_amount": 650000, "rent_currency": "CLP", "common_expenses_clp": 95000, "pets_allowed": false }` (best-effort metadata extraction from PortalInmobiliario/TocToc/Yapo URL; never fails creation if unreachable).
+
+### 2.4 Applications & Triage (Modules 2 & 4)
+- `GET /api/v1/properties/:property_id/applications?status=` → `200 OK` `{ "items": ApplicationSummary[] }`
+- `GET /api/v1/properties/:property_id/compare?ids=uuid1,uuid2` → `200 OK` `{ "property": Property, "candidates": CandidateComparison[] }`
+- `GET /api/v1/applications/:id` → `200 OK` (`ApplicationDetail`: application + participants + documents + extractions + verification_checks + latest `landlord_share`)
+- `PATCH /api/v1/applications/:id` → `200 OK` (`Application`) — Updates `status`, `broker_notes`.
+- `GET /api/v1/applications/:id/missing-docs-message` → `200 OK` `{ "whatsapp_phone": "...", "missing_docs": string[], "message_text": "...", "whatsapp_url": "https://wa.me/..." }`
+
+### 2.5 Participants & Delegates (Module 2)
+- `POST /api/v1/public/apply/:resume_token/participants` → `201 Created` (`Participant` with generated `delegate_token` and `delegate_url`).
+- `PATCH /api/v1/public/apply/:resume_token/consent` → `200 OK` (`{ "consent_accepted_at": "..." }`).
+
+### 2.6 Documents & Extraction (Modules 2 & 3)
+- `POST /api/v1/public/documents/presign-upload` → `201 Created`
+  - Request: `{ "token_type": "resume" | "delegate", "token": "...", "participant_id": "uuid", "doc_type": DocumentType, "mime_type": "application/pdf" | "image/jpeg" | "image/png", "file_size_bytes": 123456 }`
+  - Response: `{ "document_id": "uuid", "upload_url": "...", "storage_path": "...", "expires_in_seconds": 600 }`
+- `POST /api/v1/public/documents/:id/complete` → `200 OK`
+  - Request: `{ "token_type": "resume" | "delegate", "token": "..." }`
+  - Behavior: Verifies S3 object exists, runs instant sanity classification + triggers extraction/verification pipeline, returns `{ "document": Document, "sanity_feedback": string | null }`.
+- `GET /api/v1/documents/:id/presign-view` (Broker JWT) → `200 OK` `{ "view_url": "...", "expires_in_seconds": 300 }`
+
+### 2.7 Verification Checks (Modules 3 & 4)
+- `POST /api/v1/applications/:id/verify` (Broker JWT) → `200 OK` `{ "checks": VerificationCheck[], "summary": VerificationSummary }`
+- `PATCH /api/v1/applications/:id/checks/:check_id` (Broker JWT) → `200 OK` (`VerificationCheck`) — Updates `broker_dismissed`, `broker_override_note`.
+
+### 2.8 Fichas & Landlord Shares (Module 5)
+- `POST /api/v1/applications/:id/fichas` (Broker JWT) → `201 Created`
+  - Request: `{ "pin": "1234" | null, "include_raw_docs": false, "expires_in_days": 14 }`
+  - Response: `{ "share": LandlordShare, "share_url": "https://.../ficha/...", "whatsapp_message": "..." }`
+- `GET /api/v1/applications/:id/fichas/preview` (Broker JWT) → `200 OK` (`FichaPayload`)
+- `GET /api/v1/public/fichas/:share_token/bundle` → `200 OK` `{ "files": [{ "display_name": "01_Cedula.pdf", "doc_type": "cedula", "download_url": "...", "expires_in_seconds": 600 }] }` (only when `include_raw_docs = true` and PIN verified).
+
+### 2.9 Standard Error Response
+All `4xx`/`5xx` errors return:
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "RUT inválido: dígito verificador incorrecto.",
+    "details": {}
+  }
+}
+```
+Standard codes: `UNAUTHORIZED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `VALIDATION_ERROR` (422), `CONFLICT` (409), `RATE_LIMITED` (429), `EXPIRED` (410), `INTERNAL_ERROR` (500).
+
+---
+
+## 3. DynamoDB Single-Table Key Patterns (`arrenda-{stage}-state`)
+
+Attributes: `pk` (String), `sk` (String), `gsi1pk` (String, optional), `gsi1sk` (String, optional), `ttl` (Number, Unix epoch seconds).
+
+| Use Case | `pk` | `sk` | `gsi1pk` / `gsi1sk` | TTL |
+|---|---|---|---|---|
+| Applicant Intake Session | `SESSION#<resume_token>` | `META` | `APP#<application_id>` / `SESSION` | 30 days |
+| Private Delegate Link | `DELEGATE#<delegate_token>` | `META` | `APP#<application_id>` / `PARTICIPANT#<participant_id>` | 30 days |
+| Async Extraction Job State | `JOB#<document_id>` | `STATUS` | `APP#<application_id>` / `JOB#<document_id>` | 7 days |
+| Landlord Share Lookup | `SHARE#<share_token>` | `META` | `APP#<application_id>` / `SHARE#<share_id>` | `share.expires_at` |
+| Rate Limiting (PIN / Public POST) | `RATELIMIT#<scope>#<key>` | `WINDOW#<epoch_min>` | — | 15 minutes |
+
+---
+
+## 4. S3 Object Key Patterns & Presigned URL Policy
+
+| Bucket | Key Pattern | Lifecycle / TTL | Access |
+|---|---|---|---|
+| `applicant-docs` | `{broker_id}/{application_id}/{participant_id}/{document_id}.{ext}` | **30-day S3 Lifecycle deletion** (Ley 21.719) | Presigned PUT (10 min, max 15 MB, MIME allowlist: `application/pdf`, `image/jpeg`, `image/png`); Presigned GET (5–10 min). |
+| `fichas` | `{broker_id}/{application_id}/ficha-{share_id}.pdf` and `{broker_id}/branding/logo.{ext}` | Share TTL / persistent logo | Presigned GET (10 min). |
+
+---
+
+## 5. Strict JSON Schemas for LLM Vision Extraction (`extractions.raw_json`)
+
+Every extraction records `schema_version = "v1"` and `confidence` (`0.0..=1.0`).
+
+### 5.1 Instant Upload Sanity Classification
+```json
+{
+  "is_readable": true,
+  "detected_doc_type": "liquidacion",
+  "matches_expected_type": true,
+  "detected_period_ym": "2026-10",
+  "rejection_reason": null
+}
+```
+
+### 5.2 Per-Document Structured Schemas
+- **`cedula`:** `{ "full_name": string, "rut": string, "document_number": string | null, "expiry_date": "YYYY-MM-DD" | null, "is_expired": boolean | null }`
+- **`liquidacion`:** `{ "employee_name": string, "employee_rut": string, "employer_name": string, "employer_rut": string, "period_ym": "YYYY-MM", "net_salary_clp": integer, "taxable_salary_clp": integer, "base_salary_clp": integer | null, "variable_bonus_clp": integer | null, "contract_start_date": "YYYY-MM-DD" | null, "pdf_producer": string | null }`
+- **`afp_12m`:** `{ "affiliate_name": string, "affiliate_rut": string, "afp_name": string | null, "issued_date": "YYYY-MM-DD" | null, "periods": [{ "period_ym": "YYYY-MM", "employer_rut": string, "taxable_salary_clp": integer, "status": "paid" | "declared_unpaid" | "missing" }] }`
+- **`carpeta_sii` / `f22` / `boletas` / `f29`:** `{ "taxpayer_name": string, "taxpayer_rut": string, "activity_start_date": "YYYY-MM-DD" | null, "average_monthly_net_clp": integer | null, "average_monthly_gross_clp": integer | null, "periods_covered": integer, "tax_compliance_ok": boolean | null }`
+- **`dicom_cmf`:** `{ "subject_name": string, "subject_rut": string, "report_date": "YYYY-MM-DD", "provider": "equifax" | "destacame" | "cmf" | "other", "total_overdue_clp": integer, "active_adverse_records": integer, "total_financial_debt_clp": integer | null }`

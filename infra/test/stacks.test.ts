@@ -52,6 +52,21 @@ describe('ArrendaStack (single stack — dev)', () => {
         { Key: 'Name', Value: 'arrenda-stack-applicant-docs' },
       ]),
     });
+
+    template.hasResourceProperties('AWS::S3::Bucket', {
+      CorsConfiguration: {
+        CorsRules: Match.arrayWith([
+          Match.objectLike({
+            AllowedMethods: Match.arrayWith(['PUT', 'GET', 'HEAD']),
+            AllowedHeaders: ['*'],
+            ExposedHeaders: ['ETag'],
+          }),
+        ]),
+      },
+      Tags: Match.arrayWith([
+        { Key: 'Name', Value: 'arrenda-stack-fichas' },
+      ]),
+    });
   });
 
   test('provisions RDS PostgreSQL 16 db.t4g.micro with rds.force_ssl=1, SSM SecureString password, and Name tag', () => {
@@ -107,7 +122,7 @@ describe('ArrendaStack (single stack — dev)', () => {
       Runtime: 'provided.al2023',
       Architectures: ['arm64'],
       Handler: 'bootstrap',
-      MemorySize: 256,
+      MemorySize: 512,
       Timeout: 30,
       Environment: {
         Variables: Match.objectLike({
