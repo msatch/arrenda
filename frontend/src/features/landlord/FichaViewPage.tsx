@@ -269,86 +269,114 @@ export function FichaViewPage() {
       </Stack>
 
       {/* Main 1-Page Executive Sheet */}
-      <Card variant="outlined" className="ficha-sheet">
-        <CardContent>
+      <Card
+        variant="outlined"
+        className="ficha-sheet"
+        sx={{ borderColor: '#E2E8F0', borderRadius: 2, overflow: 'hidden', bgcolor: '#FFFFFF' }}
+      >
+        {/* 1. Deep Navy Executive Broker Branding & Property Header */}
+        <Box className="ficha-header-navy" sx={{ px: 3, py: 2.5 }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
+            spacing={1.5}
+          >
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              {ficha.broker.logo_url ? (
+                <Avatar
+                  src={ficha.broker.logo_url}
+                  alt={ficha.broker.agency_name ?? ficha.broker.full_name}
+                />
+              ) : (
+                <Avatar sx={{ bgcolor: '#059669', color: '#FFFFFF', fontWeight: 700 }}>
+                  {ficha.broker.full_name.slice(0, 1).toUpperCase()}
+                </Avatar>
+              )}
+              <Box>
+                <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
+                  {ficha.broker.agency_name ?? ficha.broker.full_name}
+                </Typography>
+                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+                  {ficha.broker.full_name} · WhatsApp {ficha.broker.whatsapp_phone}
+                </Typography>
+              </Box>
+            </Stack>
+
+            <Box textAlign={{ xs: 'left', sm: 'right' }}>
+              <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
+                {ficha.property.title}
+              </Typography>
+              <Typography
+                variant="caption"
+                sx={{ color: 'rgba(255,255,255,0.8)' }}
+                className="ficha-tabular"
+              >
+                {ficha.property.comuna} · Arriendo{' '}
+                {formatRent(ficha.property.rent_amount, ficha.property.rent_currency)}
+                {ficha.property.common_expenses_clp > 0
+                  ? ` + GC ${formatClp(ficha.property.common_expenses_clp)}`
+                  : ''}
+              </Typography>
+            </Box>
+          </Stack>
+        </Box>
+
+        <CardContent sx={{ p: 3 }}>
           <Stack spacing={2.5}>
-            {/* 1. Broker Branding & Property Header */}
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              justifyContent="space-between"
-              alignItems={{ xs: 'flex-start', sm: 'center' }}
-              spacing={1.5}
+            {/* 2. High-Contrast Executive Verdict Banner */}
+            <Box
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: ficha.applicant.meets_requirements ? '#A7F3D0' : '#FDE68A',
+                bgcolor: ficha.applicant.meets_requirements ? '#ECFDF5' : '#FFFBEB',
+              }}
             >
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                {ficha.broker.logo_url ? (
-                  <Avatar
-                    src={ficha.broker.logo_url}
-                    alt={ficha.broker.agency_name ?? ficha.broker.full_name}
-                  />
-                ) : (
-                  <Avatar>{ficha.broker.full_name.slice(0, 1).toUpperCase()}</Avatar>
-                )}
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                justifyContent="space-between"
+                alignItems={{ xs: 'flex-start', sm: 'center' }}
+                spacing={1.5}
+              >
                 <Box>
-                  <Typography variant="subtitle1" fontWeight={700}>
-                    {ficha.broker.agency_name ?? ficha.broker.full_name}
+                  <Typography variant="h6" fontWeight={700} color="#0F172A">
+                    {ficha.applicant.full_name}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {ficha.broker.full_name} · WhatsApp {ficha.broker.whatsapp_phone}
+                  <Typography variant="body2" color="#334155">
+                    {getEmploymentLabel(ficha.applicant.employment_type)}
                   </Typography>
                 </Box>
+
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Chip
+                    color={ficha.applicant.meets_requirements ? 'success' : 'warning'}
+                    label={
+                      ficha.applicant.meets_requirements ? 'Cumple requisitos' : 'Requiere revisión'
+                    }
+                    sx={{ fontWeight: 700 }}
+                  />
+                  <Chip
+                    variant="outlined"
+                    className="ficha-tabular"
+                    sx={{ bgcolor: '#FFFFFF', borderColor: '#E2E8F0', fontWeight: 600 }}
+                    label={`Renta verificada: ${formatClp(ficha.applicant.verified_monthly_income_clp)}`}
+                  />
+                  <Chip
+                    variant="outlined"
+                    className="ficha-tabular"
+                    sx={{
+                      bgcolor: '#0F172A',
+                      color: '#FFFFFF',
+                      borderColor: '#0F172A',
+                      fontWeight: 700,
+                    }}
+                    label={`Ratio: ${ficha.applicant.rent_to_income_ratio.toFixed(1)}x`}
+                  />
+                </Stack>
               </Stack>
-
-              <Box textAlign={{ xs: 'left', sm: 'right' }}>
-                <Typography variant="subtitle2" fontWeight={600}>
-                  {ficha.property.title}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" className="ficha-tabular">
-                  {ficha.property.comuna} · Arriendo{' '}
-                  {formatRent(ficha.property.rent_amount, ficha.property.rent_currency)}
-                  {ficha.property.common_expenses_clp > 0
-                    ? ` + GC ${formatClp(ficha.property.common_expenses_clp)}`
-                    : ''}
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Divider />
-
-            {/* 2. Executive Verdict Banner */}
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              justifyContent="space-between"
-              alignItems={{ xs: 'flex-start', sm: 'center' }}
-              spacing={1.5}
-            >
-              <Box>
-                <Typography variant="h6" fontWeight={700}>
-                  {ficha.applicant.full_name}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {getEmploymentLabel(ficha.applicant.employment_type)}
-                </Typography>
-              </Box>
-
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Chip
-                  color={ficha.applicant.meets_requirements ? 'success' : 'warning'}
-                  label={
-                    ficha.applicant.meets_requirements ? 'Cumple requisitos' : 'Requiere revisión'
-                  }
-                />
-                <Chip
-                  variant="outlined"
-                  className="ficha-tabular"
-                  label={`Renta verificada: ${formatClp(ficha.applicant.verified_monthly_income_clp)}`}
-                />
-                <Chip
-                  variant="outlined"
-                  className="ficha-tabular"
-                  label={`Ratio: ${ficha.applicant.rent_to_income_ratio.toFixed(1)}x`}
-                />
-              </Stack>
-            </Stack>
+            </Box>
 
             {/* 3. Financial & Stability Breakdown */}
             <Box>

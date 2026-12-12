@@ -1,11 +1,25 @@
 <#
 .SYNOPSIS
-    Seeds AWS SSM Parameter Store parameters under /arrenda/prod/* without hardcoding secrets.
+    Seeds ONLY the 5 SecureString secrets under /arrenda/prod/* in AWS SSM Parameter Store.
 .DESCRIPTION
-    Creates or updates Standard (String) and SecureString parameters required by Arrendatario Express (single prod environment).
-    Values can be supplied via environment variables or entered interactively at the prompt.
+    IMPORTANT (CloudFormation ownership):
+    The 8 non-secret String parameters (/arrenda/prod/db/{host,port,name,username},
+    /arrenda/prod/dynamodb/table-name, /arrenda/prod/storage/{docs-bucket,fichas-bucket},
+    and /arrenda/prod/app/cloudfront-url) are created and owned automatically by the
+    `arrenda-stack-prod` CDK stack. Pre-creating them causes CloudFormation
+    `ParameterAlreadyExists` errors.
+
+    This script ONLY seeds the 5 SecureString secrets required before `cdk deploy`:
+      1. /arrenda/prod/db/password
+      2. /arrenda/prod/auth/jwt-secret
+      3. /arrenda/prod/llm/api-key
+      4. /arrenda/prod/billing/webhook-secret
+      5. /arrenda/prod/internal/retention-secret
+
+    Values can be supplied via environment variables, entered interactively, or
+    auto-generated with -GenerateSecrets. Secret values are NEVER printed.
 .EXAMPLE
-    .\scripts\bootstrap-ssm.ps1 -Region us-east-1
+    .\scripts\bootstrap-ssm.ps1 -Region us-east-1 -GenerateSecrets
 .EXAMPLE
     .\scripts\bootstrap-ssm.ps1 -Region us-east-1 -Profile arrenda-prod -DryRun
 #>
@@ -17,55 +31,85 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$Profile = "",
 
+    [switch]$GenerateSecrets,
+
     [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
 $Prefix = "/arrenda/prod"
 
-function Get-PlainValue {
-    param(
-        [string]$EnvVar,
-        [string]$PromptText,
-        [string]$DefaultValue = ""
-    )
-    $fromEnv = [Environment]::GetEnvironmentVariable($EnvVar)
-    if (-not [string]::IsNullOrWhiteSpace($fromEnv)) {
-        return $fromEnv
+function New-RdsSafePassword {
+    param([int]$Length = 32)
+    # RDS-safe alphabet: ASCII letters + digits + -_!# ONLY (no /, ", @, ', \, or spaces)
+    $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_!#".ToCharArray()
+    $bytes = New-Object byte[] $Length
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
     }
-    if ($DefaultValue) {
-        $inputVal = Read-Host "$PromptText [$DefaultValue]"
-        if ([string]::IsNullOrWhiteSpace($inputVal)) { return $DefaultValue }
-        return $inputVal
+    finally {
+        $rng.Dispose()
     }
-    return Read-Host $PromptText
+    $result = New-Object char[] $Length
+    for ($i = 0; $i -lt $Length; $i++) {
+        $result[$i] = $chars[$bytes[$i] % $chars.Length]
+    }
+    return -join $result
+}
+
+function New-RandomHex {
+    param([int]$HexLength = 48)
+    $byteLen = [int][Math]::Ceiling($HexLength / 2)
+    $bytes = New-Object byte[] $byteLen
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    }
+    finally {
+        $rng.Dispose()
+    }
+    $hex = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+    return $hex.Substring(0, $HexLength)
 }
 
 function Get-SecretValue {
     param(
         [string]$EnvVar,
-        [string]$PromptText
+        [string]$PromptText,
+        [scriptblock]$Generator = $null,
+        [string]$FallbackPlaceholder = ""
     )
     $fromEnv = [Environment]::GetEnvironmentVariable($EnvVar)
     if (-not [string]::IsNullOrWhiteSpace($fromEnv)) {
         return $fromEnv
     }
+    if ($GenerateSecrets) {
+        if ($null -ne $Generator) {
+            return (& $Generator)
+        }
+        if (-not [string]::IsNullOrWhiteSpace($FallbackPlaceholder)) {
+            return $FallbackPlaceholder
+        }
+    }
     $secure = Read-Host $PromptText -AsSecureString
     $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
-        return [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        $val = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        if ([string]::IsNullOrWhiteSpace($val) -and -not [string]::IsNullOrWhiteSpace($FallbackPlaceholder)) {
+            return $FallbackPlaceholder
+        }
+        return $val
     }
     finally {
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
     }
 }
 
-function Put-SsmParam {
+function Put-SsmSecret {
     param(
         [string]$Name,
-        [string]$Value,
-        [ValidateSet("String", "SecureString")]
-        [string]$Type
+        [string]$Value
     )
     if ([string]::IsNullOrWhiteSpace($Value)) {
         Write-Warning "Skipping $Name (empty value)."
@@ -73,15 +117,14 @@ function Put-SsmParam {
     }
 
     if ($DryRun) {
-        $display = if ($Type -eq "SecureString") { "********" } else { $Value }
-        Write-Host "[DryRun] aws ssm put-parameter --name $Name --type $Type --value $display --overwrite --region $Region"
+        Write-Host "[DryRun] aws ssm put-parameter --name $Name --type SecureString --value ******** --overwrite --region $Region"
         return
     }
 
     $args = @(
         "ssm", "put-parameter",
         "--name", $Name,
-        "--type", $Type,
+        "--type", "SecureString",
         "--value", $Value,
         "--overwrite",
         "--region", $Region
@@ -92,42 +135,23 @@ function Put-SsmParam {
 
     & aws @args | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to put SSM parameter: $Name"
+        throw "Failed to put SSM SecureString parameter: $Name"
     }
-    Write-Host "OK: $Name ($Type)"
+    Write-Host "OK: $Name (SecureString)"
 }
 
-Write-Host "Bootstrapping SSM parameters under $Prefix (region: $Region)..."
+Write-Host "Bootstrapping 5 SecureString secrets under $Prefix (region: $Region)..."
 
-# Non-secret configuration (String)
-$dbHost       = Get-PlainValue -EnvVar "ARRENDA_DB_HOST"        -PromptText "RDS DB host" -DefaultValue "localhost"
-$dbPort       = Get-PlainValue -EnvVar "ARRENDA_DB_PORT"        -PromptText "RDS DB port" -DefaultValue "5432"
-$dbName       = Get-PlainValue -EnvVar "ARRENDA_DB_NAME"        -PromptText "RDS DB name" -DefaultValue "arrenda"
-$dbUser       = Get-PlainValue -EnvVar "ARRENDA_DB_USERNAME"    -PromptText "RDS DB username" -DefaultValue "arrenda_app"
-$docsBucket   = Get-PlainValue -EnvVar "ARRENDA_DOCS_BUCKET"    -PromptText "Applicant docs S3 bucket" -DefaultValue "arrenda-prod-applicant-docs"
-$fichasBucket = Get-PlainValue -EnvVar "ARRENDA_FICHAS_BUCKET"  -PromptText "Fichas S3 bucket" -DefaultValue "arrenda-prod-fichas"
-$ddbTable     = Get-PlainValue -EnvVar "ARRENDA_DDB_TABLE"      -PromptText "DynamoDB state table name" -DefaultValue "arrenda-prod-state"
-$cfUrl        = Get-PlainValue -EnvVar "ARRENDA_CLOUDFRONT_URL" -PromptText "CloudFront URL (https://...)" -DefaultValue "https://localhost:5173"
+$dbPassword      = Get-SecretValue -EnvVar "ARRENDA_DB_PASSWORD"            -PromptText "RDS DB password (SecureString)"           -Generator { New-RdsSafePassword -Length 32 }
+$jwtSecret       = Get-SecretValue -EnvVar "ARRENDA_JWT_SECRET"             -PromptText "Auth JWT secret (SecureString)"           -Generator { New-RandomHex -HexLength 48 }
+$llmApiKey       = Get-SecretValue -EnvVar "ARRENDA_LLM_API_KEY"            -PromptText "LLM API key (SecureString, Enter for placeholder)" -FallbackPlaceholder "CHANGE_ME_LLM_API_KEY"
+$webhookSecret   = Get-SecretValue -EnvVar "ARRENDA_BILLING_WEBHOOK_SECRET" -PromptText "Billing webhook HMAC secret (SecureString)" -Generator { New-RandomHex -HexLength 48 }
+$retentionSecret = Get-SecretValue -EnvVar "ARRENDA_RETENTION_SECRET"       -PromptText "Internal retention secret (SecureString)" -Generator { New-RandomHex -HexLength 48 }
 
-# Secrets (SecureString)
-$dbPassword      = Get-SecretValue -EnvVar "ARRENDA_DB_PASSWORD"        -PromptText "RDS DB password (SecureString)"
-$llmApiKey       = Get-SecretValue -EnvVar "ARRENDA_LLM_API_KEY"        -PromptText "LLM API key (SecureString)"
-$jwtSecret       = Get-SecretValue -EnvVar "ARRENDA_JWT_SECRET"         -PromptText "Auth JWT secret (SecureString)"
-$webhookSecret   = Get-SecretValue -EnvVar "ARRENDA_BILLING_WEBHOOK_SECRET" -PromptText "Billing webhook HMAC secret (SecureString)"
-$retentionSecret = Get-SecretValue -EnvVar "ARRENDA_RETENTION_SECRET"   -PromptText "Internal retention secret (SecureString)"
+Put-SsmSecret -Name "$Prefix/db/password"               -Value $dbPassword
+Put-SsmSecret -Name "$Prefix/auth/jwt-secret"           -Value $jwtSecret
+Put-SsmSecret -Name "$Prefix/llm/api-key"               -Value $llmApiKey
+Put-SsmSecret -Name "$Prefix/billing/webhook-secret"    -Value $webhookSecret
+Put-SsmSecret -Name "$Prefix/internal/retention-secret" -Value $retentionSecret
 
-Put-SsmParam -Name "$Prefix/db/host"                    -Value $dbHost          -Type "String"
-Put-SsmParam -Name "$Prefix/db/port"                    -Value $dbPort          -Type "String"
-Put-SsmParam -Name "$Prefix/db/name"                    -Value $dbName          -Type "String"
-Put-SsmParam -Name "$Prefix/db/username"                -Value $dbUser          -Type "String"
-Put-SsmParam -Name "$Prefix/db/password"                -Value $dbPassword      -Type "SecureString"
-Put-SsmParam -Name "$Prefix/storage/docs-bucket"        -Value $docsBucket      -Type "String"
-Put-SsmParam -Name "$Prefix/storage/fichas-bucket"      -Value $fichasBucket    -Type "String"
-Put-SsmParam -Name "$Prefix/dynamodb/table-name"        -Value $ddbTable        -Type "String"
-Put-SsmParam -Name "$Prefix/app/cloudfront-url"         -Value $cfUrl           -Type "String"
-Put-SsmParam -Name "$Prefix/llm/api-key"                -Value $llmApiKey       -Type "SecureString"
-Put-SsmParam -Name "$Prefix/auth/jwt-secret"            -Value $jwtSecret       -Type "SecureString"
-Put-SsmParam -Name "$Prefix/billing/webhook-secret"     -Value $webhookSecret   -Type "SecureString"
-Put-SsmParam -Name "$Prefix/internal/retention-secret"  -Value $retentionSecret -Type "SecureString"
-
-Write-Host "Done seeding SSM parameters under $Prefix."
+Write-Host "Done seeding 5 SecureString secrets under $Prefix."

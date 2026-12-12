@@ -207,29 +207,37 @@ export function PropertyIntakePage() {
   return (
     <Stack spacing={3}>
       {/* Broker branding & Property summary */}
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Stack direction="row" spacing={1.5} alignItems="center">
-              {broker.logo_url ? (
-                <Avatar src={broker.logo_url} alt={broker.agency_name ?? broker.full_name} />
-              ) : (
-                <Avatar>{broker.full_name.slice(0, 1).toUpperCase()}</Avatar>
-              )}
-              <Box>
-                <Typography variant="subtitle2" fontWeight={600}>
-                  {broker.agency_name ?? broker.full_name}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Corredor: {broker.full_name}
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Divider />
-
+      <Card
+        variant="outlined"
+        sx={{
+          borderColor: '#E2E8F0',
+          borderRadius: 2,
+          overflow: 'hidden',
+        }}
+      >
+        <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2.5, py: 2 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            {broker.logo_url ? (
+              <Avatar src={broker.logo_url} alt={broker.agency_name ?? broker.full_name} />
+            ) : (
+              <Avatar sx={{ bgcolor: '#059669', color: '#FFFFFF', fontWeight: 700 }}>
+                {broker.full_name.slice(0, 1).toUpperCase()}
+              </Avatar>
+            )}
             <Box>
-              <Typography variant="h6" fontWeight={700}>
+              <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
+                {broker.agency_name ?? broker.full_name}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+                Corredor: {broker.full_name}
+              </Typography>
+            </Box>
+          </Stack>
+        </Box>
+        <CardContent sx={{ p: 2.5 }}>
+          <Stack spacing={1.5}>
+            <Box>
+              <Typography variant="h6" fontWeight={700} color="#0F172A">
                 {property.title}
               </Typography>
               <Typography variant="body2" color="text.secondary">
@@ -240,18 +248,26 @@ export function PropertyIntakePage() {
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Chip
                 size="small"
+                sx={{
+                  bgcolor: '#ECFDF5',
+                  color: '#047857',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
                 label={`Arriendo: ${formatRent(property.rent_amount, property.rent_currency)}`}
               />
               {property.common_expenses_clp > 0 && (
                 <Chip
                   size="small"
                   variant="outlined"
+                  sx={{ borderColor: '#E2E8F0', fontVariantNumeric: 'tabular-nums' }}
                   label={`Gastos comunes: ${formatClp(property.common_expenses_clp)}`}
                 />
               )}
               <Chip
                 size="small"
                 variant="outlined"
+                sx={{ borderColor: '#E2E8F0' }}
                 label={property.pets_allowed ? 'Acepta mascotas' : 'No acepta mascotas'}
               />
             </Stack>

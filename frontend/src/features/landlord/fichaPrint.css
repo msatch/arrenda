@@ -3,10 +3,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ficha-header-navy {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 @media print {
   @page {
     size: A4 portrait;
     margin: 10mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   header,
@@ -23,7 +36,7 @@
 
   .ficha-sheet {
     box-shadow: none !important;
-    border: none !important;
+    border: 1px solid #E2E8F0 !important;
     page-break-inside: avoid;
     break-inside: avoid;
   }

@@ -188,39 +188,41 @@ export function ResumeApplicationPage() {
   return (
     <Stack spacing={3}>
       {/* Header & Save/Resume */}
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={1.5}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-              <Typography variant="h6" fontWeight={700}>
-                Postulación: {property.title}
-              </Typography>
-              <Chip
-                size="small"
-                label={
-                  application.status === 'ready_for_review'
-                    ? 'Lista para revisión'
-                    : 'Documentos pendientes'
-                }
-                color={application.status === 'ready_for_review' ? 'success' : 'default'}
-              />
-            </Stack>
-            <Typography variant="body2" color="text.secondary">
-              {property.comuna} · Perfil: {getEmploymentLabel(primary_participant.employment_type)}
+      <Card variant="outlined" sx={{ borderColor: '#E2E8F0', borderRadius: 2, overflow: 'hidden' }}>
+        <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2.5, py: 2 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+            <Typography variant="h6" fontWeight={700} color="#FFFFFF">
+              Postulación: {property.title}
             </Typography>
-            <Box>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<ContentCopyIcon />}
-                onClick={() => void handleCopy(resumeUrl, 'resume')}
-              >
-                {copiedKey === 'resume'
-                  ? 'Enlace copiado'
-                  : 'Copiar enlace para continuar después'}
-              </Button>
-            </Box>
+            <Chip
+              size="small"
+              label={
+                application.status === 'ready_for_review'
+                  ? 'Lista para revisión'
+                  : 'Documentos pendientes'
+              }
+              sx={{
+                bgcolor: application.status === 'ready_for_review' ? '#ECFDF5' : 'rgba(255,255,255,0.14)',
+                color: application.status === 'ready_for_review' ? '#047857' : '#FFFFFF',
+                fontWeight: 600,
+              }}
+            />
           </Stack>
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+            {property.comuna} · Perfil: {getEmploymentLabel(primary_participant.employment_type)}
+          </Typography>
+        </Box>
+        <CardContent sx={{ py: 1.5, px: 2.5, bgcolor: '#F8FAFC' }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<ContentCopyIcon />}
+            onClick={() => void handleCopy(resumeUrl, 'resume')}
+          >
+            {copiedKey === 'resume'
+              ? 'Enlace copiado'
+              : 'Copiar enlace para continuar después'}
+          </Button>
         </CardContent>
       </Card>
 

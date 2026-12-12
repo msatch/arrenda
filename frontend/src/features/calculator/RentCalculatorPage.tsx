@@ -210,11 +210,18 @@ export function RentCalculatorPage() {
 
   return (
     <Stack spacing={3}>
-      <Box>
-        <Typography variant="h5" fontWeight={700} gutterBottom>
+      <Box
+        sx={{
+          p: 3,
+          borderRadius: 2,
+          bgcolor: '#0F172A',
+          color: '#FFFFFF',
+        }}
+      >
+        <Typography variant="h5" fontWeight={700} gutterBottom color="#FFFFFF">
           Calculadora 3x Arriendo Chile (CLP / UF) + Checklist de Documentos
         </Typography>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
           Calcula al instante la renta líquida exigida para arrendar en Chile y revisa qué
           documentos necesitas según tu perfil laboral.
         </Typography>
@@ -319,26 +326,26 @@ export function RentCalculatorPage() {
             {/* Live Result Box */}
             <Box
               sx={{
-                p: 2,
-                borderRadius: 1,
-                border: 1,
-                borderColor: 'divider',
-                bgcolor: 'action.hover',
+                p: 2.5,
+                borderRadius: 2,
+                border: '1px solid #A7F3D0',
+                bgcolor: '#ECFDF5',
               }}
             >
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" fontWeight={600} color="#047857">
                 Renta líquida mínima requerida ({multiplier}x)
               </Typography>
               <Typography
                 variant="h4"
-                fontWeight={700}
+                fontWeight={800}
+                color="#0F172A"
                 sx={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {formatClp(requiredIncomeClp)}
               </Typography>
               <Typography
                 variant="caption"
-                color="text.secondary"
+                color="#334155"
                 display="block"
                 sx={{ fontVariantNumeric: 'tabular-nums' }}
               >
@@ -348,7 +355,8 @@ export function RentCalculatorPage() {
               {complementIncome && (
                 <Typography
                   variant="body2"
-                  fontWeight={600}
+                  fontWeight={700}
+                  color="#047857"
                   mt={1}
                   sx={{ fontVariantNumeric: 'tabular-nums' }}
                 >
@@ -492,7 +500,15 @@ export function RentCalculatorPage() {
       </Card>
 
       {/* Subtle Broker CTA */}
-      <Card variant="outlined">
+      <Card
+        variant="outlined"
+        sx={{
+          borderColor: '#0F172A',
+          bgcolor: '#0F172A',
+          color: '#FFFFFF',
+          borderRadius: 2,
+        }}
+      >
         <CardContent>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -501,10 +517,10 @@ export function RentCalculatorPage() {
             spacing={1.5}
           >
             <Box>
-              <Typography variant="subtitle2" fontWeight={600}>
+              <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
                 ¿Eres corredor? Evalúa postulantes en 5 minutos gratis
               </Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.78)' }}>
                 Recibe documentos ordenados, cruza liquidaciones con AFP y envía una Ficha lista al
                 propietario.
               </Typography>
@@ -512,9 +528,13 @@ export function RentCalculatorPage() {
             <Button
               component={RouterLink}
               to="/register"
-              variant="outlined"
+              variant="contained"
               size="small"
-              sx={{ flexShrink: 0 }}
+              sx={{
+                flexShrink: 0,
+                bgcolor: '#059669',
+                '&:hover': { bgcolor: '#047857' },
+              }}
             >
               Crear cuenta gratis
             </Button>

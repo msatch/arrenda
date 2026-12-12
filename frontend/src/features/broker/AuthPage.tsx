@@ -11,6 +11,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import { useLoginMutation, useRegisterMutation } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../app/auth';
@@ -70,8 +71,37 @@ export function AuthPage({ mode }: AuthPageProps) {
   const isPending = loginMutation.isPending || registerMutation.isPending;
 
   return (
-    <Container maxWidth="xs" sx={{ py: 8 }}>
-      <Paper variant="outlined" sx={{ p: 4 }}>
+    <Box
+      sx={{
+        minHeight: '100vh',
+        bgcolor: 'background.default',
+        display: 'flex',
+        alignItems: 'center',
+        py: 6,
+      }}
+    >
+      <Container maxWidth="xs">
+        <Stack spacing={2.5} alignItems="center" sx={{ mb: 3 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Box
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: 1.5,
+                bgcolor: 'primary.main',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <VerifiedUserOutlinedIcon sx={{ fontSize: 20, color: '#FFFFFF' }} />
+            </Box>
+            <Typography variant="h6" fontWeight={700} color="secondary.main">
+              Arrendatario Express
+            </Typography>
+          </Stack>
+        </Stack>
+        <Paper variant="outlined" sx={{ p: 4 }}>
         <Stack spacing={3}>
           <Box>
             <Typography variant="h5" component="h1" gutterBottom>
@@ -167,6 +197,7 @@ export function AuthPage({ mode }: AuthPageProps) {
           </Typography>
         </Stack>
       </Paper>
-    </Container>
+      </Container>
+    </Box>
   );
 }

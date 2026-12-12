@@ -164,16 +164,40 @@ export function DocumentChecklistCard({
 
   return (
     <Stack spacing={2}>
-      <Box>
+      <Box
+        sx={{
+          p: 2,
+          borderRadius: 2,
+          border: '1px solid #E2E8F0',
+          bgcolor: '#F8FAFC',
+        }}
+      >
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
-          <Typography variant="subtitle2" fontWeight={600}>
+          <Typography variant="subtitle2" fontWeight={700} color="#0F172A">
             {completedCount} de {requiredDocs.length} documentos listos
           </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          <Typography
+            variant="caption"
+            fontWeight={700}
+            color="#059669"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          >
             {progressPercent}%
           </Typography>
         </Stack>
-        <LinearProgress variant="determinate" value={progressPercent} />
+        <LinearProgress
+          variant="determinate"
+          value={progressPercent}
+          sx={{
+            height: 8,
+            borderRadius: 99,
+            bgcolor: '#E2E8F0',
+            '& .MuiLinearProgress-bar': {
+              borderRadius: 99,
+              bgcolor: '#059669',
+            },
+          }}
+        />
       </Box>
 
       {requiredDocs.map((docType) => {
