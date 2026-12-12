@@ -30,9 +30,7 @@ impl DocumentStorage for S3DocumentStorage {
         expires_in_secs: u64,
     ) -> Result<String, DomainError> {
         let presigning = PresigningConfig::expires_in(Duration::from_secs(expires_in_secs))
-            .map_err(|err| {
-                DomainError::Storage(format!("Duración de firma S3 inválida: {err}"))
-            })?;
+            .map_err(|err| DomainError::Storage(format!("Duración de firma S3 inválida: {err}")))?;
 
         let presigned = self
             .client
@@ -56,9 +54,7 @@ impl DocumentStorage for S3DocumentStorage {
         expires_in_secs: u64,
     ) -> Result<String, DomainError> {
         let presigning = PresigningConfig::expires_in(Duration::from_secs(expires_in_secs))
-            .map_err(|err| {
-                DomainError::Storage(format!("Duración de firma S3 inválida: {err}"))
-            })?;
+            .map_err(|err| DomainError::Storage(format!("Duración de firma S3 inválida: {err}")))?;
 
         let presigned = self
             .client

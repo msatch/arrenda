@@ -38,10 +38,7 @@ pub fn build_router(state: AppState) -> Router {
             "/properties/:id/applications",
             get(triage::list_property_applications),
         )
-        .route(
-            "/properties/:id/compare",
-            get(triage::compare_candidates),
-        )
+        .route("/properties/:id/compare", get(triage::compare_candidates))
         // Applications, Verification & Fichas (Modules 3, 4, 5)
         .route("/applications/verify-preview", post(verify_preview_handler))
         .route(
@@ -58,14 +55,20 @@ pub fn build_router(state: AppState) -> Router {
             patch(triage::override_verification_check),
         )
         .route("/applications/:id/fichas", post(fichas::create_ficha))
-        .route("/applications/:id/fichas/preview", get(fichas::preview_ficha))
+        .route(
+            "/applications/:id/fichas/preview",
+            get(fichas::preview_ficha),
+        )
         // Broker Document Preview (Module 4)
         .route(
             "/documents/:id/presign-view",
             get(triage::presign_document_view),
         )
         // Public Token-Gated Routes (Modules 1, 2, 5)
-        .route("/public/properties/:slug", get(properties::get_public_property))
+        .route(
+            "/public/properties/:slug",
+            get(properties::get_public_property),
+        )
         .route(
             "/public/properties/:slug/applications",
             post(intake::submit_prequalification),

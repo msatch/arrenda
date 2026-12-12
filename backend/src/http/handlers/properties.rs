@@ -118,7 +118,10 @@ pub async fn create_property(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
             let suffix = &Uuid::new_v4().to_string()[..6];
-            format!("{}-{suffix}", slugify(&format!("{} {}", req.comuna, req.title)))
+            format!(
+                "{}-{suffix}",
+                slugify(&format!("{} {}", req.comuna, req.title))
+            )
         });
 
     let property = Property {

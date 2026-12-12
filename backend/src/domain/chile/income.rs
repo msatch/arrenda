@@ -29,7 +29,8 @@ impl RentSpec {
             RentCurrency::Uf => {
                 let uf = self.uf_value_clp.ok_or_else(|| {
                     DomainError::Validation(
-                        "Se requiere valor de la UF en CLP para calcular arriendo en UF".to_string(),
+                        "Se requiere valor de la UF en CLP para calcular arriendo en UF"
+                            .to_string(),
                     )
                 })?;
                 if uf <= 0.0 {

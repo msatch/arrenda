@@ -151,7 +151,9 @@ pub async fn list_property_applications(
         let checks = state.repo.list_verification_checks(app.id).await?;
 
         let req_count = primary
-            .map(|p| checklist_for_employment(p.employment_type, &property.rules.required_docs).len())
+            .map(|p| {
+                checklist_for_employment(p.employment_type, &property.rules.required_docs).len()
+            })
             .unwrap_or(0);
         let valid_count = docs
             .iter()
@@ -198,9 +200,15 @@ pub async fn compare_candidates(
         .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
 
     let mut candidates = Vec::new();
-    for raw_id in query.ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let app_id = Uuid::parse_str(raw_id)
-            .map_err(|_| ApiError::validation(format!("UUID de postulación inválido: '{raw_id}'")))?;
+    for raw_id in query
+        .ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let app_id = Uuid::parse_str(raw_id).map_err(|_| {
+            ApiError::validation(format!("UUID de postulación inválido: '{raw_id}'"))
+        })?;
         let Some(app) = state
             .repo
             .find_application_by_id(auth.broker_id, app_id)
@@ -383,10 +391,7 @@ pub async fn get_missing_docs_message(
         property.title
     );
 
-    let phone = primary
-        .whatsapp_phone
-        .clone()
-        .unwrap_or_default();
+    let phone = primary.whatsapp_phone.clone().unwrap_or_default();
     let digits: String = phone.chars().filter(|c| c.is_ascii_digit()).collect();
     let encoded_msg = message_text.replace(' ', "%20");
     let whatsapp_url = format!("https://wa.me/{digits}?text={encoded_msg}");
@@ -569,7 +574,10 @@ pub async fn recompute_application_checks(
                     }
                 }
             }
-            DocumentType::CarpetaSii | DocumentType::F22 | DocumentType::Boletas | DocumentType::F29 => {
+            DocumentType::CarpetaSii
+            | DocumentType::F22
+            | DocumentType::Boletas
+            | DocumentType::F29 => {
                 if let Some(net) = raw.get("average_monthly_net_clp").and_then(|v| v.as_i64()) {
                     independent_monthly_net_clp = Some(net);
                 }
@@ -652,7 +660,9 @@ pub async fn recompute_application_checks(
             checklist_for_employment(primary.employment_type, &property.rules.required_docs);
         let primary_docs: Vec<&Document> = docs
             .iter()
-            .filter(|d| d.participant_id == primary.id && d.upload_status == DocumentUploadStatus::Valid)
+            .filter(|d| {
+                d.participant_id == primary.id && d.upload_status == DocumentUploadStatus::Valid
+            })
             .collect();
         let all_valid = req_docs
             .iter()

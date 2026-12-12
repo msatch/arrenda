@@ -525,7 +525,10 @@ impl ArrendaRepository for PostgresRepository {
         map_document(&row)
     }
 
-    async fn find_document_by_id(&self, document_id: Uuid) -> Result<Option<Document>, DomainError> {
+    async fn find_document_by_id(
+        &self,
+        document_id: Uuid,
+    ) -> Result<Option<Document>, DomainError> {
         let row = sqlx::query("SELECT * FROM documents WHERE id = $1")
             .bind(document_id)
             .fetch_optional(&self.pool)

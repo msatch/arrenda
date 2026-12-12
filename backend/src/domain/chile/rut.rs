@@ -27,10 +27,9 @@ impl Rut {
         }
 
         let (body_str, dv_str) = cleaned.split_at(cleaned.len() - 1);
-        let check_digit = dv_str
-            .chars()
-            .next()
-            .ok_or_else(|| DomainError::Validation(format!("RUT sin dígito verificador: '{input}'")))?;
+        let check_digit = dv_str.chars().next().ok_or_else(|| {
+            DomainError::Validation(format!("RUT sin dígito verificador: '{input}'"))
+        })?;
 
         if !body_str.chars().all(|c| c.is_ascii_digit()) {
             return Err(DomainError::Validation(format!(

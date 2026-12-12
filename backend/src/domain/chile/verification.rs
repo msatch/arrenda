@@ -304,9 +304,7 @@ fn check_paystub_vs_afp(input: &VerificationInput) -> Vec<VerificationCheck> {
             "LIQUIDACION_AFP_EMPLOYER",
             VerificationSeverity::Pass,
             "Empleador coincide entre liquidación y AFP",
-            format!(
-                "RUT del empleador verificado en {matched_periods} período(s) coincidente(s)."
-            ),
+            format!("RUT del empleador verificado en {matched_periods} período(s) coincidente(s)."),
         )
     };
 

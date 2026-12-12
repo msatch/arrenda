@@ -74,11 +74,7 @@ impl SessionStore for DynamoSessionStore {
             .await
     }
 
-    async fn get_item(
-        &self,
-        pk: &str,
-        sk: &str,
-    ) -> Result<Option<serde_json::Value>, DomainError> {
+    async fn get_item(&self, pk: &str, sk: &str) -> Result<Option<serde_json::Value>, DomainError> {
         let resp = self
             .client
             .get_item()
@@ -111,7 +107,9 @@ impl SessionStore for DynamoSessionStore {
             .key("sk", AttributeValue::S(sk.to_string()))
             .send()
             .await
-            .map_err(|err| DomainError::Persistence(format!("DynamoDB delete_item error: {err}")))?;
+            .map_err(|err| {
+                DomainError::Persistence(format!("DynamoDB delete_item error: {err}"))
+            })?;
 
         Ok(())
     }

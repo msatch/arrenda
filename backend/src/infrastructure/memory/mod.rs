@@ -199,7 +199,9 @@ impl ArrendaRepository for InMemoryRepository {
         participant: &Participant,
     ) -> Result<Participant, DomainError> {
         let mut guard = self.data.write().await;
-        guard.participants.insert(participant.id, participant.clone());
+        guard
+            .participants
+            .insert(participant.id, participant.clone());
         Ok(participant.clone())
     }
 
@@ -236,7 +238,10 @@ impl ArrendaRepository for InMemoryRepository {
         Ok(doc.clone())
     }
 
-    async fn find_document_by_id(&self, document_id: Uuid) -> Result<Option<Document>, DomainError> {
+    async fn find_document_by_id(
+        &self,
+        document_id: Uuid,
+    ) -> Result<Option<Document>, DomainError> {
         let guard = self.data.read().await;
         Ok(guard.documents.get(&document_id).cloned())
     }

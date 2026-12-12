@@ -280,7 +280,8 @@ pub async fn get_resume_application(
         .ok_or_else(|| ApiError::not_found("Postulante principal no encontrado"))?;
 
     let primary_docs = state.repo.list_documents_by_participant(primary.id).await?;
-    let checklist = checklist_for_employment(primary.employment_type, &property.rules.required_docs);
+    let checklist =
+        checklist_for_employment(primary.employment_type, &property.rules.required_docs);
 
     let mut summaries = Vec::with_capacity(participants.len());
     for p in &participants {
@@ -386,7 +387,10 @@ pub async fn add_delegate_participant(
         )
         .await;
 
-    let delegate_url = format!("{}/delegate/{delegate_token}", state.config.public_base_url());
+    let delegate_url = format!(
+        "{}/delegate/{delegate_token}",
+        state.config.public_base_url()
+    );
     Ok((
         StatusCode::CREATED,
         Json(CreateDelegateResponse {
@@ -545,7 +549,10 @@ pub async fn complete_document_upload(
             .repo
             .list_participants_by_application(application_id)
             .await?;
-        if let Some(participant) = participants.iter().find(|p| p.id == updated_doc.participant_id) {
+        if let Some(participant) = participants
+            .iter()
+            .find(|p| p.id == updated_doc.participant_id)
+        {
             let extracted = state
                 .extractor
                 .extract_document(&DocumentExtractionInput {
@@ -657,7 +664,12 @@ pub fn checklist_for_employment(
 
     let mut result = Vec::new();
     for dt in defaults {
-        if property_required.contains(&dt) || matches!(dt, DocumentType::Cedula | DocumentType::CarpetaSii | DocumentType::F22) {
+        if property_required.contains(&dt)
+            || matches!(
+                dt,
+                DocumentType::Cedula | DocumentType::CarpetaSii | DocumentType::F22
+            )
+        {
             result.push(dt);
         }
     }

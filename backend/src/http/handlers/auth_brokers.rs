@@ -209,7 +209,11 @@ pub async fn logo_upload(
         .storage
         .presign_upload_url(&bucket, &key, &req.mime_type, expires_in)
         .await?;
-    let logo_url = format!("{}/branding/{}/logo.{ext}", state.config.public_base_url(), auth.broker_id);
+    let logo_url = format!(
+        "{}/branding/{}/logo.{ext}",
+        state.config.public_base_url(),
+        auth.broker_id
+    );
 
     Ok(Json(LogoUploadResponse {
         upload_url,

@@ -27,8 +27,10 @@ pub trait ArrendaRepository: Send + Sync {
         property_id: Uuid,
     ) -> Result<Option<Property>, DomainError>;
     async fn find_property_by_slug(&self, slug: &str) -> Result<Option<Property>, DomainError>;
-    async fn list_properties_by_broker(&self, broker_id: Uuid)
-        -> Result<Vec<Property>, DomainError>;
+    async fn list_properties_by_broker(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<Property>, DomainError>;
     async fn update_property(&self, property: &Property) -> Result<Property, DomainError>;
 
     // --- Applications ---
@@ -65,7 +67,8 @@ pub trait ArrendaRepository: Send + Sync {
 
     // --- Documents ---
     async fn create_document(&self, doc: &Document) -> Result<Document, DomainError>;
-    async fn find_document_by_id(&self, document_id: Uuid) -> Result<Option<Document>, DomainError>;
+    async fn find_document_by_id(&self, document_id: Uuid)
+        -> Result<Option<Document>, DomainError>;
     async fn list_documents_by_participant(
         &self,
         participant_id: Uuid,
