@@ -18,6 +18,9 @@ pub enum DomainError {
     #[error("Operación prohibida: {0}")]
     Forbidden(String),
 
+    #[error("Créditos insuficientes: {0}")]
+    PaymentRequired(String),
+
     #[error("Demasiados intentos: {0}")]
     RateLimited(String),
 

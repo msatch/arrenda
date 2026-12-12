@@ -23,13 +23,15 @@ pub struct AppConfig {
     pub cloudfront_url: Option<String>,
     pub llm_api_key: Option<String>,
     pub auth_jwt_secret: Option<String>,
+    pub billing_webhook_secret: Option<String>,
+    pub retention_internal_secret: Option<String>,
 }
 
 impl AppConfig {
     /// Builds `AppConfig` from environment variables, falling back to AWS SSM
     /// when `LOAD_SSM_CONFIG=true` or when running inside AWS Lambda.
     pub async fn load(ssm: Option<&SsmConfigProvider>) -> Self {
-        let stage = env::var("STAGE").unwrap_or_else(|_| "dev".to_string());
+        let stage = env::var("STAGE").unwrap_or_else(|_| "prod".to_string());
         let port = env::var("PORT")
             .ok()
             .and_then(|v| v.parse::<u16>().ok())
@@ -70,6 +72,21 @@ impl AppConfig {
             None => resolve_setting("JWT_SECRET", &stage, "auth/jwt-secret", ssm).await,
         };
 
+        let billing_webhook_secret = resolve_setting(
+            "BILLING_WEBHOOK_SECRET",
+            &stage,
+            "billing/webhook-secret",
+            ssm,
+        )
+        .await;
+        let retention_internal_secret = resolve_setting(
+            "RETENTION_INTERNAL_SECRET",
+            &stage,
+            "internal/retention-secret",
+            ssm,
+        )
+        .await;
+
         Self {
             stage,
             port,
@@ -84,6 +101,8 @@ impl AppConfig {
             cloudfront_url,
             llm_api_key,
             auth_jwt_secret,
+            billing_webhook_secret,
+            retention_internal_secret,
         }
     }
 
@@ -106,6 +125,20 @@ impl AppConfig {
         self.cloudfront_url
             .clone()
             .unwrap_or_else(|| "http://localhost:5173".to_string())
+    }
+
+    /// Returns the HMAC secret for billing webhooks (Mercado Pago / Flow.cl).
+    pub fn billing_webhook_secret(&self) -> String {
+        self.billing_webhook_secret
+            .clone()
+            .unwrap_or_else(|| "arrenda-prod-webhook-secret-change-me".to_string())
+    }
+
+    /// Returns the internal secret protecting the daily retention reconciliation endpoint.
+    pub fn retention_internal_secret(&self) -> String {
+        self.retention_internal_secret
+            .clone()
+            .unwrap_or_else(|| "arrenda-prod-retention-secret-change-me".to_string())
     }
 }
 

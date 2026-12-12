@@ -1,8 +1,9 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::domain::entities::{
-    Application, Broker, Document, Extraction, LandlordShare, Participant, Property,
+    Application, Broker, Document, Extraction, LandlordShare, Participant, PlanTier, Property,
     VerificationCheck,
 };
 use crate::domain::error::DomainError;
@@ -18,6 +19,13 @@ pub trait ArrendaRepository: Send + Sync {
     async fn find_broker_by_id(&self, broker_id: Uuid) -> Result<Option<Broker>, DomainError>;
     async fn find_broker_by_user_id(&self, user_id: &str) -> Result<Option<Broker>, DomainError>;
     async fn update_broker(&self, broker: &Broker) -> Result<Broker, DomainError>;
+    async fn credit_broker_plan(
+        &self,
+        broker_id: Uuid,
+        plan_tier: PlanTier,
+        credits_to_add: i32,
+    ) -> Result<Broker, DomainError>;
+    async fn decrement_broker_credit(&self, broker_id: Uuid) -> Result<Broker, DomainError>;
 
     // --- Properties ---
     async fn create_property(&self, property: &Property) -> Result<Property, DomainError>;
@@ -78,6 +86,7 @@ pub trait ArrendaRepository: Send + Sync {
         application_id: Uuid,
     ) -> Result<Vec<Document>, DomainError>;
     async fn update_document(&self, doc: &Document) -> Result<Document, DomainError>;
+    async fn purge_expired_documents(&self, now: DateTime<Utc>) -> Result<u64, DomainError>;
 
     // --- Extractions ---
     async fn create_extraction(&self, extraction: &Extraction) -> Result<Extraction, DomainError>;

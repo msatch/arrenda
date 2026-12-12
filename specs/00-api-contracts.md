@@ -8,7 +8,7 @@
 ## 1. Authentication & Authorization Model (V1)
 
 ### 1.1 Broker Routes (`/api/v1/brokers/*`, `/api/v1/properties/*`, `/api/v1/applications/*`, `/api/v1/fichas/*`)
-- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/{stage}/auth/jwt-secret` (SSM `SecureString`, env `JWT_SECRET`).
+- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/prod/auth/jwt-secret` (SSM `SecureString`, env `JWT_SECRET`).
 - **JWT Claims:**
   ```json
   {
@@ -92,7 +92,13 @@
 - `GET /api/v1/applications/:id/fichas/preview` (Broker JWT) → `200 OK` (`FichaPayload`)
 - `GET /api/v1/public/fichas/:share_token/bundle` → `200 OK` `{ "files": [{ "display_name": "01_Cedula.pdf", "doc_type": "cedula", "download_url": "...", "expires_in_seconds": 600 }] }` (only when `include_raw_docs = true` and PIN verified).
 
-### 2.9 Standard Error Response
+### 2.9 Billing & Internal Retention (Phase 6)
+- `GET /api/v1/billing/summary` (Broker JWT) → `200 OK` `{ "plan_tier": PlanTier, "credits_remaining": number, "plans": PlanOffer[] }`
+- `POST /api/v1/billing/checkout` (Broker JWT) → `200 OK` `{ "checkout_id": string, "checkout_url": string, "provider": "mercadopago" | "flow", "amount_clp": number, "credits_to_grant": number, "status": string }`
+- `POST /api/v1/billing/webhooks/mercadopago` & `POST /api/v1/billing/webhooks/flow` (HMAC-SHA256 `X-Webhook-Signature` verified via `/arrenda/prod/billing/webhook-secret`, idempotent via DynamoDB) → `200 OK`
+- `POST /api/v1/internal/retention/reconcile` (`X-Internal-Secret` verified via `/arrenda/prod/internal/retention-secret`, triggered daily by EventBridge) → `200 OK` `{ "purged_documents_count": number, "reconciled_at": string }`
+
+### 2.10 Standard Error Response
 All `4xx`/`5xx` errors return:
 ```json
 {
@@ -103,11 +109,11 @@ All `4xx`/`5xx` errors return:
   }
 }
 ```
-Standard codes: `UNAUTHORIZED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `VALIDATION_ERROR` (422), `CONFLICT` (409), `RATE_LIMITED` (429), `EXPIRED` (410), `INTERNAL_ERROR` (500).
+Standard codes: `UNAUTHORIZED` (401), `INSUFFICIENT_CREDITS` (402), `FORBIDDEN` (403), `NOT_FOUND` (404), `VALIDATION_ERROR` (422), `CONFLICT` (409), `RATE_LIMITED` (429), `EXPIRED` (410), `INTERNAL_ERROR` (500).
 
 ---
 
-## 3. DynamoDB Single-Table Key Patterns (`arrenda-{stage}-state`)
+## 3. DynamoDB Single-Table Key Patterns (`arrenda-prod-state`)
 
 Attributes: `pk` (String), `sk` (String), `gsi1pk` (String, optional), `gsi1sk` (String, optional), `ttl` (Number, Unix epoch seconds).
 
@@ -117,6 +123,7 @@ Attributes: `pk` (String), `sk` (String), `gsi1pk` (String, optional), `gsi1sk` 
 | Private Delegate Link | `DELEGATE#<delegate_token>` | `META` | `APP#<application_id>` / `PARTICIPANT#<participant_id>` | 30 days |
 | Async Extraction Job State | `JOB#<document_id>` | `STATUS` | `APP#<application_id>` / `JOB#<document_id>` | 7 days |
 | Landlord Share Lookup | `SHARE#<share_token>` | `META` | `APP#<application_id>` / `SHARE#<share_id>` | `share.expires_at` |
+| Billing Webhook Idempotency | `WEBHOOK#<provider>#<event_id>` | `PROCESSED` | — | 90 days |
 | Rate Limiting (PIN / Public POST) | `RATELIMIT#<scope>#<key>` | `WINDOW#<epoch_min>` | — | 15 minutes |
 
 ---

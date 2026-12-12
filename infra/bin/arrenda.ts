@@ -5,9 +5,18 @@ import { getStageConfig } from '../lib/config/stage-config';
 
 const app = new cdk.App();
 
-const stageContext = app.node.tryGetContext('stage') as string | undefined;
 const regionContext = app.node.tryGetContext('region') as string | undefined;
-const config = getStageConfig(stageContext, regionContext);
+const privateRdsContext = app.node.tryGetContext('privateRds') as
+  | string
+  | boolean
+  | undefined;
+const privateRds =
+  privateRdsContext === true || privateRdsContext === 'true';
+
+const config = getStageConfig({
+  regionOverride: regionContext,
+  privateRds,
+});
 
 const stackName = `arrenda-stack-${config.stage}`;
 

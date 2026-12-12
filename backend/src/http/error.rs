@@ -69,6 +69,9 @@ impl From<DomainError> for ApiError {
                 Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", msg)
             }
             DomainError::Forbidden(msg) => Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", msg),
+            DomainError::PaymentRequired(msg) => {
+                Self::new(StatusCode::PAYMENT_REQUIRED, "INSUFFICIENT_CREDITS", msg)
+            }
             DomainError::RateLimited(msg) => {
                 Self::new(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED", msg)
             }

@@ -4,14 +4,14 @@ Turn chaotic Chilean WhatsApp rental inquiries and messy applicant PDFs into a f
 
 ## Architecture & Stack Summary
 
-- **Infrastructure as Code (`infra/`):** AWS CDK v2 (TypeScript) — **single stack `arrenda-stack-{stage}`** (`arrenda-stack-dev` / `arrenda-stack-prod`) composed of modular constructs under `infra/lib/constructs/` (`Network`, `Data`, `Storage`, `Backend`, `Frontend`). Every taggable AWS resource is tagged `"Name": "arrenda-stack-{resource_name}"` via explicit tags and a CDK Aspect (`infra/lib/aspects/resource-name-tagger.ts`). `dev` runs with `privateRds: false` (mandatory `rds.force_ssl=1` TLS, $0 NAT) with a 1-line `privateRds: true` + NAT toggle for `prod`.
-- **Backend (`backend/`):** Rust single Lambdalith (`arrenda-api`, Axum + `lambda_http`, ARM64 `provided.al2023`) behind API Gateway HTTP API (v2) under `/api/v1/*`. Deterministic Chilean financial & anti-fraud verification math in pure, unit-tested Rust.
+- **Infrastructure as Code (`infra/`):** AWS CDK v2 (TypeScript) — **single production stack `arrenda-stack-prod`** composed of modular constructs under `infra/lib/constructs/` (`Network`, `Data`, `Storage`, `Backend`, `Frontend`). Every taggable AWS resource is tagged `"Name": "arrenda-stack-{resource_name}"` via explicit tags and a CDK Aspect (`infra/lib/aspects/resource-name-tagger.ts`). Runs with ultra-low-cost defaults (`natGateways: 0`, `privateRds: false`, mandatory `rds.force_ssl=1` TLS) and supports opt-in `-c privateRds=true` for NAT + private VPC.
+- **Backend (`backend/`):** Rust single Lambdalith (`arrenda-prod-api`, Axum + `lambda_http`, ARM64 `provided.al2023`) behind API Gateway HTTP API (v2) under `/api/v1/*`. Deterministic Chilean financial & anti-fraud verification math in pure, unit-tested Rust.
 - **Frontend (`frontend/`):** React + TypeScript + Vite + Material UI SPA served via CloudFront + private S3 (OAC).
 - **Databases & Storage:**
-  - **RDS PostgreSQL 16** (`db.t4g.micro`, Single-AZ, `rds.force_ssl=1`, password via SSM SecureString `SecretValue.ssmSecure` — zero Secrets Manager cost) for relational source-of-truth entities.
-  - **DynamoDB** (`arrenda-{stage}-state`, `PAY_PER_REQUEST`, `PK`/`SK` + `GSI1` + TTL) for hot/ephemeral intake sessions, delegate links, extraction job state, rate limits, and landlord share lookups.
+  - **RDS PostgreSQL 16** (`arrenda-prod-pg`, `db.t4g.micro`, Single-AZ, `rds.force_ssl=1`, password via SSM SecureString `SecretValue.ssmSecure` — zero Secrets Manager cost) for relational source-of-truth entities.
+  - **DynamoDB** (`arrenda-prod-state`, `PAY_PER_REQUEST`, `PK`/`SK` + `GSI1` + TTL + PITR) for hot/ephemeral intake sessions, delegate links, extraction job state, webhook idempotency, rate limits, and landlord share lookups.
   - **Private S3 Buckets** (`frontend-assets` in `FrontendConstruct` with CloudFront OAC; `applicant-docs` with mandatory 30-day lifecycle deletion per Ley 21.719 and `fichas` in `StorageConstruct`).
-- **Config & Secrets:** AWS SSM Parameter Store under `/arrenda/{stage}/*` (Standard tier + `SecureString`, seeded via `scripts/bootstrap-ssm.{ps1,sh}` before first `cdk deploy`).
+- **Config & Secrets:** AWS SSM Parameter Store under `/arrenda/prod/*` (Standard tier + `SecureString`, seeded via `scripts/bootstrap-ssm.{ps1,sh}` before first `cdk deploy`).
 - **CI/CD (`.github/`):** GitHub Actions with AWS OIDC (no static IAM keys).
 
 ## Project Structure
@@ -39,14 +39,14 @@ arrenda/
 
 ## Quickstart
 
-### 1. Seed SSM Parameters (Dev)
+### 1. Seed SSM Parameters (`prod`)
 ```powershell
 # Windows PowerShell
-.\scripts\bootstrap-ssm.ps1 -Stage dev -Region us-east-1
+.\scripts\bootstrap-ssm.ps1 -Region us-east-1
 ```
 ```bash
 # macOS / Linux / Git Bash
-./scripts/bootstrap-ssm.sh -s dev -r us-east-1
+./scripts/bootstrap-ssm.sh -r us-east-1
 ```
 
 ### 2. Backend (Rust)

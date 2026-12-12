@@ -6,6 +6,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use arrenda_api::domain::billing::compute_webhook_signature;
 use arrenda_api::http::router::build_router;
 use arrenda_api::http::state::AppState;
 use arrenda_api::infrastructure::config::AppConfig;
@@ -29,6 +30,8 @@ fn build_test_app() -> axum::Router {
         cloudfront_url: Some("https://app.arrenda.test".to_string()),
         llm_api_key: None,
         auth_jwt_secret: Some("integration-test-jwt-secret".to_string()),
+        billing_webhook_secret: Some("test-webhook-secret".to_string()),
+        retention_internal_secret: Some("test-retention-secret".to_string()),
     };
 
     let state = AppState::new(
@@ -338,4 +341,181 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(detail["application"]["status"], "approved");
+}
+
+#[tokio::test]
+async fn phase6_billing_credit_gating_webhook_and_retention() {
+    let app = build_test_app();
+
+    // Register broker (starts with plan_tier = free, credits_remaining = 3)
+    let (status, reg) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "billing@arrenda.cl",
+            "password": "password123",
+            "full_name": "Martín Silva",
+            "whatsapp_phone": "+56955556666",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token = reg["access_token"].as_str().unwrap().to_string();
+    let broker_id = reg["broker"]["id"].as_str().unwrap().to_string();
+
+    // Billing summary
+    let (status, summary) =
+        send_json(&app, Method::GET, "/api/v1/billing/summary", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary["credits_remaining"], 3);
+    assert_eq!(summary["plans"].as_array().unwrap().len(), 4);
+
+    // Checkout session
+    let (status, checkout) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/billing/checkout",
+        Some(&token),
+        Some(json!({
+            "plan_tier": "independiente",
+            "provider": "mercadopago",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(checkout["amount_clp"], 34900);
+    assert_eq!(checkout["credits_to_grant"], 15);
+
+    // Create property & 4 applications to exhaust 3 free credits
+    let (status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/properties",
+        Some(&token),
+        Some(json!({
+            "slug": "nunoa-1d1b",
+            "title": "Depto 1D 1B Ñuñoa",
+            "comuna": "Ñuñoa",
+            "rent_amount": 500000,
+            "rent_currency": "CLP",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let mut app_ids = Vec::new();
+    for idx in 1..=4 {
+        let (status, pre) = send_json(
+            &app,
+            Method::POST,
+            "/api/v1/public/properties/nunoa-1d1b/applications",
+            None,
+            Some(json!({
+                "full_name": format!("Postulante {idx}"),
+                "whatsapp_phone": "+56912345678",
+                "email": format!("p{idx}@ejemplo.cl"),
+                "employment_type": "dependent",
+                "declared_income_clp": 1800000,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        app_ids.push(pre["application"]["id"].as_str().unwrap().to_string());
+    }
+
+    // First 3 fichas consume the 3 free credits
+    for id in &app_ids[..3] {
+        let (status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/applications/{id}/fichas"),
+            Some(&token),
+            Some(json!({ "include_raw_docs": false, "expires_in_days": 7 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    // 4th ficha hits 402 Payment Required (INSUFFICIENT_CREDITS)
+    let (status, err_body) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/applications/{}/fichas", app_ids[3]),
+        Some(&token),
+        Some(json!({ "include_raw_docs": false, "expires_in_days": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(err_body["error"]["code"], "INSUFFICIENT_CREDITS");
+
+    // Signed Mercado Pago webhook credits 15 evaluations & upgrades plan
+    let webhook_body = json!({
+        "event_id": "mp_evt_001",
+        "broker_id": broker_id,
+        "plan_tier": "independiente",
+        "status": "approved",
+    })
+    .to_string();
+    let sig = compute_webhook_signature("test-webhook-secret", webhook_body.as_bytes()).unwrap();
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/billing/webhooks/mercadopago")
+        .header("content-type", "application/json")
+        .header("x-webhook-signature", &sig)
+        .body(Body::from(webhook_body.clone()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let wh_json: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(wh_json["duplicate"], false);
+    assert_eq!(wh_json["credits_granted"], 15);
+
+    // Idempotent replay of the same event grants 0 additional credits
+    let replay = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/billing/webhooks/mercadopago")
+        .header("content-type", "application/json")
+        .header("x-webhook-signature", &sig)
+        .body(Body::from(webhook_body))
+        .unwrap();
+    let resp = app.clone().oneshot(replay).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let replay_json: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(replay_json["duplicate"], true);
+    assert_eq!(replay_json["credits_granted"], 0);
+
+    // 4th ficha now succeeds!
+    let (status, _) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/applications/{}/fichas", app_ids[3]),
+        Some(&token),
+        Some(json!({ "include_raw_docs": false, "expires_in_days": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Retention reconcile rejects bad secret and succeeds with valid secret
+    let bad_ret = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/internal/retention/reconcile")
+        .header("x-internal-secret", "wrong")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(bad_ret).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let ok_ret = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/internal/retention/reconcile")
+        .header("x-internal-secret", "test-retention-secret")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(ok_ret).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }

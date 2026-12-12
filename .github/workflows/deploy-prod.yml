@@ -2,6 +2,7 @@ name: Deploy Prod
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -24,8 +25,18 @@ env:
   STACK_NAME: arrenda-stack-prod
 
 jobs:
+  skip-notice:
+    name: OIDC setup check (prod)
+    if: ${{ vars.AWS_ROLE_ARN == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print OIDC setup reminder
+        run: |
+          echo "::notice::Skipping Prod deployment because repository variable AWS_ROLE_ARN is not configured yet. Follow docs/CICD.md (§2-3) to complete one-time AWS OIDC setup."
+
   deploy:
     name: Build & Deploy (prod)
+    if: ${{ vars.AWS_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     environment: prod
     env:
@@ -37,22 +48,26 @@ jobs:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN_PROD }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           role-session-name: github-actions-deploy-prod-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # --- 1. Pre-Deploy RDS Snapshot ---
+      # --- 1. Pre-Deploy RDS Snapshot (if instance already exists) ---
       - name: Create pre-deploy RDS snapshot
         if: ${{ inputs.skip_rds_snapshot != true }}
         run: |
           DB_IDENTIFIER=$(aws ssm get-parameter \
-            --name "/arrenda/${{ env.STAGE }}/db/instance-identifier" \
+            --name "/arrenda/prod/db/instance-identifier" \
             --query "Parameter.Value" \
             --output text 2>/dev/null || true)
 
           if [ -z "$DB_IDENTIFIER" ] || [ "$DB_IDENTIFIER" = "None" ]; then
-            DB_IDENTIFIER="arrenda-${{ env.STAGE }}-pg"
-            echo "SSM parameter /arrenda/${{ env.STAGE }}/db/instance-identifier not set; using default identifier: $DB_IDENTIFIER"
+            DB_IDENTIFIER="arrenda-prod-pg"
+          fi
+
+          if ! aws rds describe-db-instances --db-instance-identifier "$DB_IDENTIFIER" >/dev/null 2>&1; then
+            echo "::notice::RDS instance $DB_IDENTIFIER does not exist yet (initial deploy); skipping pre-deploy snapshot."
+            exit 0
           fi
 
           SNAPSHOT_ID="arrenda-prod-predeploy-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
@@ -90,7 +105,7 @@ jobs:
           cargo lambda build --release --arm64
           test -f target/lambda/arrenda-api/bootstrap
 
-      # --- 3. Deploy AWS CDK Stacks ---
+      # --- 3. Deploy AWS CDK Stack ---
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -106,7 +121,7 @@ jobs:
 
       - name: Deploy CDK stack (prod)
         working-directory: infra
-        run: npx cdk deploy arrenda-stack-${{ env.STAGE }} -c stage=${{ env.STAGE }} --require-approval never
+        run: npx cdk deploy arrenda-stack-prod --require-approval never
 
       # --- 4. Build Frontend & Sync to S3 + Invalidate CloudFront ---
       - name: Setup pnpm

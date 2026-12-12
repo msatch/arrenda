@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::domain::entities::{
-    Application, Broker, Document, Extraction, LandlordShare, Participant, Property,
+    Application, Broker, Document, Extraction, LandlordShare, Participant, PlanTier, Property,
     VerificationCheck,
 };
 use crate::domain::error::DomainError;
@@ -75,6 +76,38 @@ impl ArrendaRepository for InMemoryRepository {
             return Err(DomainError::NotFound("Corredor no encontrado".to_string()));
         }
         guard.brokers.insert(broker.id, broker.clone());
+        Ok(broker.clone())
+    }
+
+    async fn credit_broker_plan(
+        &self,
+        broker_id: Uuid,
+        plan_tier: PlanTier,
+        credits_to_add: i32,
+    ) -> Result<Broker, DomainError> {
+        let mut guard = self.data.write().await;
+        let broker = guard
+            .brokers
+            .get_mut(&broker_id)
+            .ok_or_else(|| DomainError::NotFound("Corredor no encontrado".to_string()))?;
+        broker.plan_tier = plan_tier;
+        broker.credits_remaining = broker.credits_remaining.saturating_add(credits_to_add);
+        Ok(broker.clone())
+    }
+
+    async fn decrement_broker_credit(&self, broker_id: Uuid) -> Result<Broker, DomainError> {
+        let mut guard = self.data.write().await;
+        let broker = guard
+            .brokers
+            .get_mut(&broker_id)
+            .ok_or_else(|| DomainError::NotFound("Corredor no encontrado".to_string()))?;
+        if broker.credits_remaining <= 0 {
+            return Err(DomainError::PaymentRequired(
+                "Has agotado tus evaluaciones disponibles. Actualiza tu plan o compra un Pack Prepago para continuar."
+                    .to_string(),
+            ));
+        }
+        broker.credits_remaining -= 1;
         Ok(broker.clone())
     }
 
@@ -289,6 +322,18 @@ impl ArrendaRepository for InMemoryRepository {
         }
         guard.documents.insert(doc.id, doc.clone());
         Ok(doc.clone())
+    }
+
+    async fn purge_expired_documents(&self, now: DateTime<Utc>) -> Result<u64, DomainError> {
+        let mut guard = self.data.write().await;
+        let mut purged = 0u64;
+        for doc in guard.documents.values_mut() {
+            if doc.expires_at <= now && !doc.storage_path.is_empty() {
+                doc.storage_path.clear();
+                purged += 1;
+            }
+        }
+        Ok(purged)
     }
 
     async fn create_extraction(&self, extraction: &Extraction) -> Result<Extraction, DomainError> {

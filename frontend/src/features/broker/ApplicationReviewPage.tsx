@@ -35,6 +35,7 @@ import {
   useUpdateApplicationMutation,
   useUpdateVerificationCheckMutation,
 } from '../../api/applications';
+import { ApiError } from '../../api/client';
 import { useCreateFichaMutation } from '../../api/fichas';
 import type {
   CreateFichaResponse,
@@ -88,6 +89,10 @@ export function ApplicationReviewPage() {
   const [includeRawDocs, setIncludeRawDocs] = useState(false);
   const [expiresInDays, setExpiresInDays] = useState(14);
   const [createdFicha, setCreatedFicha] = useState<CreateFichaResponse | null>(null);
+  const [fichaError, setFichaError] = useState<{
+    message: string;
+    insufficientCredits: boolean;
+  } | null>(null);
 
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
 
@@ -139,13 +144,30 @@ export function ApplicationReviewPage() {
   };
 
   const handleCreateFicha = async () => {
-    const res = await createFichaMutation.mutateAsync({
-      pin: fichaPin.trim() || null,
-      include_raw_docs: includeRawDocs,
-      expires_in_days: expiresInDays,
-    });
-    setCreatedFicha(res);
-    setSnackbarMessage('Ficha del Postulante generada.');
+    setFichaError(null);
+    try {
+      const res = await createFichaMutation.mutateAsync({
+        pin: fichaPin.trim() || null,
+        include_raw_docs: includeRawDocs,
+        expires_in_days: expiresInDays,
+      });
+      setCreatedFicha(res);
+      setSnackbarMessage('Ficha del Postulante generada.');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const insufficientCredits =
+          error.status === 402 || error.code === 'INSUFFICIENT_CREDITS';
+        setFichaError({
+          message: error.message,
+          insufficientCredits,
+        });
+      } else {
+        setFichaError({
+          message: 'No pudimos generar la Ficha del Postulante.',
+          insufficientCredits: false,
+        });
+      }
+    }
   };
 
   if (isLoading) {
@@ -208,6 +230,7 @@ export function ApplicationReviewPage() {
             startIcon={<ShareOutlinedIcon />}
             onClick={() => {
               setCreatedFicha(null);
+              setFichaError(null);
               setFichaModalOpen(true);
             }}
           >
@@ -498,6 +521,25 @@ export function ApplicationReviewPage() {
             </Stack>
           ) : (
             <Stack spacing={2} sx={{ pt: 1 }}>
+              {fichaError ? (
+                <Alert
+                  severity={fichaError.insufficientCredits ? 'warning' : 'error'}
+                  action={
+                    fichaError.insufficientCredits ? (
+                      <Button
+                        color="inherit"
+                        size="small"
+                        component={RouterLink}
+                        to="/dashboard/planes"
+                      >
+                        Ver planes y créditos
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {fichaError.message}
+                </Alert>
+              ) : null}
               <TextField
                 label="PIN de acceso opcional (4 a 6 dígitos)"
                 placeholder="Ej. 1234"

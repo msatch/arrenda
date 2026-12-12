@@ -109,6 +109,15 @@ pub async fn create_ficha(
         .await?
         .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
 
+    // Credit gating: charge 1 credit on the first Ficha generated for this application.
+    let existing_shares = state
+        .repo
+        .list_landlord_shares_by_application(app.id)
+        .await?;
+    if existing_shares.is_empty() {
+        state.repo.decrement_broker_credit(auth.broker_id).await?;
+    }
+
     let pin_hash = match req.pin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(pin) => {
             if !(4..=6).contains(&pin.len()) || !pin.chars().all(|c| c.is_ascii_digit()) {

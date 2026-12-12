@@ -9,13 +9,13 @@
 
 | Layer | Choice | Why |
 |---|---|---|
-| **IaC & Ops** | AWS CDK v2 (TypeScript, `infra/`) + AWS CLI | Reproducible single stack (`arrenda-stack-{stage}`) composed of modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`) with `"Name": "arrenda-stack-{resource_name}"` tagging and zero click-ops. |
-| **Backend API** | Rust Single Lambdalith (`backend/`, crate `arrenda-api`, Axum + `lambda_http`, ARM64 `provided.al2023`) behind API Gateway HTTP API (v2) | Sub-100ms cold starts, minimal RAM cost, strong type safety, and single-binary deployment under `/api/v1/*`. |
+| **IaC & Ops** | AWS CDK v2 (TypeScript, `infra/`) + AWS CLI | Reproducible single production stack (`arrenda-stack-prod`) composed of modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`) with `"Name": "arrenda-stack-{resource_name}"` tagging and zero click-ops. |
+| **Backend API** | Rust Single Lambdalith (`backend/`, crate `arrenda-api`, `arrenda-prod-api`, Axum + `lambda_http`, ARM64 `provided.al2023`) behind API Gateway HTTP API (v2) | Sub-100ms cold starts, minimal RAM cost, strong type safety, and single-binary deployment under `/api/v1/*`. |
 | **Frontend SPA** | React + TypeScript + Vite + Material UI (`frontend/`) | Fast, mobile-first SPA served via CloudFront + private S3 (OAC). Neutral, token-ready MUI boilerplate until visual design is finalized. |
-| **Relational DB** | RDS PostgreSQL 16 (`db.t4g.micro`, Single-AZ, gp3 20 GB, SSL enforced, no NAT Gateway in `dev`) | Cheapest managed Postgres for relational source-of-truth entities and broker dashboards. |
-| **Hot / Ephemeral State** | DynamoDB (`arrenda-{stage}-state`, `PAY_PER_REQUEST`, `PK`/`SK` + `GSI1` + TTL) | Zero-idle-cost storage for intake sessions, private delegate links, async extraction job state, rate limits, and landlord share lookups. |
-| **File Storage & CDN** | Private S3 buckets (`web`, `applicant-docs`, `fichas`) + CloudFront (OAC + `/api/*` routing) | Short-lived presigned URLs for sensitive IDs/paystubs + mandatory **30-day S3 lifecycle deletion** on `applicant-docs` (Ley 21.719). |
-| **Config & Secrets** | AWS SSM Parameter Store (`/arrenda/{stage}/*`) | Standard tier is free; `SecureString` for DB password, LLM API key, and JWT secret. |
+| **Relational DB** | RDS PostgreSQL 16 (`arrenda-prod-pg`, `db.t4g.micro`, Single-AZ, gp3 20 GB, `rds.force_ssl=1`, `natGateways: 0` default, opt-in `-c privateRds=true`) | Cheapest managed Postgres for relational source-of-truth entities and broker dashboards. |
+| **Hot / Ephemeral State** | DynamoDB (`arrenda-prod-state`, `PAY_PER_REQUEST`, `PK`/`SK` + `GSI1` + TTL + PITR) | Zero-idle-cost storage for intake sessions, private delegate links, async extraction job state, webhook idempotency, rate limits, and landlord share lookups. |
+| **File Storage & CDN** | Private S3 buckets (`frontend-assets`, `applicant-docs`, `fichas`) + CloudFront (OAC + `/api/*` routing) | Short-lived presigned URLs for sensitive IDs/paystubs + mandatory **30-day S3 lifecycle deletion** on `applicant-docs` (Ley 21.719). |
+| **Config & Secrets** | AWS SSM Parameter Store (`/arrenda/prod/*`) | Standard tier is free; `SecureString` for DB password, LLM API key, JWT secret, billing webhook secret, and internal retention secret. |
 | **Document Extraction** | Multimodal LLM Vision / Structured Outputs (JSON Schema) | Handles varied Chilean PDF/photo layouts (liquidaciones, AFP, SII, Dicom) with strict schema validation. |
 | **Verification Math** | Pure deterministic Rust engine (`backend/src/domain/`) | Zero LLM math for income ratios, RUT checks, or Liquidación ↔ AFP cross-verification; 100% unit-tested. |
 | **PDF Generation** | Rust PDF generator or headless HTML-to-PDF worker | Pixel-sharp, printable 1-page *Ficha del Postulante* with broker branding stored in S3 `fichas`. |
@@ -38,7 +38,7 @@ All backend queries enforce `broker_id` tenant isolation across these 8 canonica
 - `verification_checks`: `id`, `application_id`, `check_code`, `severity` (`pass` | `amber` | `red`), `title`, `detail`, `broker_override_note`, `broker_dismissed`, `computed_at`
 - `landlord_shares`: `id`, `application_id`, `share_token`, `pin_hash`, `include_raw_docs`, `expires_at`, `landlord_decision` (`pending` | `approved` | `more_info` | `rejected`), `landlord_comment`, `decided_at`
 
-### 2.2 DynamoDB (`arrenda-{stage}-state`)
+### 2.2 DynamoDB (`arrenda-prod-state`)
 Single-table design (`PK`, `SK`, `GSI1PK`, `GSI1SK`, `ttl`) for hot/ephemeral operational state:
 - Applicant save-and-resume sessions (`SESSION#<resumeToken>`)
 - Private delegate invite lookups (`DELEGATE#<delegateToken>`)
@@ -56,7 +56,7 @@ All endpoints live under `/api/v1/*`:
 
 ### Phase 0 — Project Foundation & Shared Contracts *(Lead / Infra / Backend / Frontend / CI/CD)*
 **Deliverables:**
-- AWS CDK v2 TypeScript single stack (`arrenda-stack-{stage}`) with modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`), `"Name": "arrenda-stack-{resource_name}"` tagging Aspect, and SSM bootstrap scripts (`scripts/bootstrap-ssm.{ps1,sh}`).
+- AWS CDK v2 TypeScript single production stack (`arrenda-stack-prod`) with modular constructs (`Network`, `Data`, `Storage`, `Backend`, `Frontend`), `"Name": "arrenda-stack-{resource_name}"` tagging Aspect, and SSM bootstrap scripts (`scripts/bootstrap-ssm.{ps1,sh}`).
 - Rust `arrenda-api` Clean Architecture scaffold (`Axum` + `lambda_http`) with `/api/v1/*` routes, SQL migrations for all 8 RDS tables, and Chilean domain primitives (RUT `mod 11` validator/formatter, CLP/UF arithmetic).
 - React + TypeScript + Vite + Material UI neutral/token-ready SPA scaffold.
 - GitHub Actions OIDC CI/CD workflows.

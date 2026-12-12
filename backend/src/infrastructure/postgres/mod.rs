@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -287,6 +288,42 @@ impl ArrendaRepository for PostgresRepository {
         .await
         .map_err(db_err)?;
         map_broker(&row)
+    }
+
+    async fn credit_broker_plan(
+        &self,
+        broker_id: Uuid,
+        plan_tier: PlanTier,
+        credits_to_add: i32,
+    ) -> Result<Broker, DomainError> {
+        let row = sqlx::query(
+            "UPDATE brokers SET plan_tier = $2, credits_remaining = credits_remaining + $3 WHERE id = $1 RETURNING *",
+        )
+        .bind(broker_id)
+        .bind(enum_to_str(&plan_tier))
+        .bind(credits_to_add)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| DomainError::NotFound("Corredor no encontrado".to_string()))?;
+        map_broker(&row)
+    }
+
+    async fn decrement_broker_credit(&self, broker_id: Uuid) -> Result<Broker, DomainError> {
+        let row = sqlx::query(
+            "UPDATE brokers SET credits_remaining = credits_remaining - 1 WHERE id = $1 AND credits_remaining > 0 RETURNING *",
+        )
+        .bind(broker_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
+        match row {
+            Some(r) => map_broker(&r),
+            None => Err(DomainError::PaymentRequired(
+                "Has agotado tus evaluaciones disponibles. Actualiza tu plan o compra un Pack Prepago para continuar."
+                    .to_string(),
+            )),
+        }
     }
 
     async fn create_property(&self, property: &Property) -> Result<Property, DomainError> {
@@ -576,6 +613,17 @@ impl ArrendaRepository for PostgresRepository {
         .await
         .map_err(db_err)?;
         map_document(&row)
+    }
+
+    async fn purge_expired_documents(&self, now: DateTime<Utc>) -> Result<u64, DomainError> {
+        let result = sqlx::query(
+            "UPDATE documents SET storage_path = '', purged_at = $1 WHERE expires_at <= $1 AND purged_at IS NULL",
+        )
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
+        Ok(result.rows_affected())
     }
 
     async fn create_extraction(&self, extraction: &Extraction) -> Result<Extraction, DomainError> {

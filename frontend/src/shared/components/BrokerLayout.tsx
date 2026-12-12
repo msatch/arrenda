@@ -9,6 +9,8 @@ import {
   Typography,
 } from '@mui/material';
 import AddHomeOutlinedIcon from '@mui/icons-material/AddHomeOutlined';
+import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
+import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
@@ -69,6 +71,24 @@ export function BrokerLayout() {
                 size="small"
               >
                 Nuevo arriendo
+              </Button>
+              <Button
+                component={RouterLink}
+                to="/dashboard/planes"
+                startIcon={<CreditCardOutlinedIcon />}
+                color="inherit"
+                size="small"
+              >
+                Planes y Créditos
+              </Button>
+              <Button
+                component={RouterLink}
+                to="/calculadora"
+                startIcon={<CalculateOutlinedIcon />}
+                color="inherit"
+                size="small"
+              >
+                Calculadora 3x
               </Button>
               <Button
                 component={RouterLink}

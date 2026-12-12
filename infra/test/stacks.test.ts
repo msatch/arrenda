@@ -3,10 +3,14 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { ArrendaStack } from '../lib/arrenda-stack';
 import { getStageConfig } from '../lib/config/stage-config';
 
-function synthArrendaStack(stage: 'dev' | 'prod' = 'dev'): Template {
+function synthArrendaStack(privateRds = false): Template {
   const app = new cdk.App();
-  const config = getStageConfig(stage, 'us-east-1', '123456789012');
-  const stackName = `arrenda-stack-${stage}`;
+  const config = getStageConfig({
+    regionOverride: 'us-east-1',
+    accountOverride: '123456789012',
+    privateRds,
+  });
+  const stackName = `arrenda-stack-${config.stage}`;
 
   const stack = new ArrendaStack(app, stackName, {
     stackName,
@@ -17,8 +21,8 @@ function synthArrendaStack(stage: 'dev' | 'prod' = 'dev'): Template {
   return Template.fromStack(stack);
 }
 
-describe('ArrendaStack (single stack — dev)', () => {
-  const template = synthArrendaStack('dev');
+describe('ArrendaStack (single prod stack — default zero-NAT mode)', () => {
+  const template = synthArrendaStack(false);
 
   test('provisions cost-optimized VPC with 0 NAT Gateways and Name tag', () => {
     template.resourceCountIs('AWS::EC2::VPC', 1);
@@ -27,11 +31,12 @@ describe('ArrendaStack (single stack — dev)', () => {
       Tags: Match.arrayWith([
         { Key: 'Name', Value: 'arrenda-stack-vpc' },
         { Key: 'Project', Value: 'arrenda' },
+        { Key: 'Stage', Value: 'prod' },
       ]),
     });
   });
 
-  test('enforces 30-day lifecycle expiration rule on applicant-docs bucket with Name tag', () => {
+  test('enforces 30-day lifecycle expiration rule on applicant-docs bucket and CORS on fichas bucket', () => {
     template.hasResourceProperties('AWS::S3::Bucket', {
       PublicAccessBlockConfiguration: {
         BlockPublicAcls: true,
@@ -69,10 +74,11 @@ describe('ArrendaStack (single stack — dev)', () => {
     });
   });
 
-  test('provisions RDS PostgreSQL 16 db.t4g.micro with rds.force_ssl=1, SSM SecureString password, and Name tag', () => {
+  test('provisions RDS PostgreSQL 16 db.t4g.micro with rds.force_ssl=1, SSM SecureString password, deletion protection, and Name tag', () => {
     template.resourceCountIs('AWS::SecretsManager::Secret', 0);
 
     template.hasResourceProperties('AWS::RDS::DBInstance', {
+      DBInstanceIdentifier: 'arrenda-prod-pg',
       DBInstanceClass: 'db.t4g.micro',
       Engine: 'postgres',
       EngineVersion: '16',
@@ -81,8 +87,9 @@ describe('ArrendaStack (single stack — dev)', () => {
       MaxAllocatedStorage: 50,
       MultiAZ: false,
       StorageEncrypted: true,
+      DeletionProtection: true,
       PubliclyAccessible: true,
-      MasterUserPassword: '{{resolve:ssm-secure:/arrenda/dev/db/password}}',
+      MasterUserPassword: '{{resolve:ssm-secure:/arrenda/prod/db/password}}',
       Tags: Match.arrayWith([
         { Key: 'Name', Value: 'arrenda-stack-postgres' },
       ]),
@@ -98,10 +105,13 @@ describe('ArrendaStack (single stack — dev)', () => {
     });
   });
 
-  test('provisions DynamoDB single table with PAY_PER_REQUEST, TTL, GSI1, and Name tag', () => {
+  test('provisions DynamoDB single table with PAY_PER_REQUEST, TTL, PITR, GSI1, and Name tag', () => {
     template.hasResourceProperties('AWS::DynamoDB::Table', {
-      TableName: 'arrenda-dev-state',
+      TableName: 'arrenda-prod-state',
       BillingMode: 'PAY_PER_REQUEST',
+      PointInTimeRecoverySpecification: {
+        PointInTimeRecoveryEnabled: true,
+      },
       TimeToLiveSpecification: {
         AttributeName: 'ttl',
         Enabled: true,
@@ -117,8 +127,9 @@ describe('ArrendaStack (single stack — dev)', () => {
     });
   });
 
-  test('provisions ARM64 provided.al2023 Rust Lambdalith and HTTP API v2 with Name tags', () => {
+  test('provisions ARM64 provided.al2023 Rust Lambdalith, HTTP API v2, and daily EventBridge retention rule', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'arrenda-prod-api',
       Runtime: 'provided.al2023',
       Architectures: ['arm64'],
       Handler: 'bootstrap',
@@ -126,8 +137,8 @@ describe('ArrendaStack (single stack — dev)', () => {
       Timeout: 30,
       Environment: {
         Variables: Match.objectLike({
-          STAGE: 'dev',
-          SSM_PREFIX: '/arrenda/dev',
+          STAGE: 'prod',
+          SSM_PREFIX: '/arrenda/prod',
         }),
       },
       Tags: Match.arrayWith([
@@ -140,6 +151,20 @@ describe('ArrendaStack (single stack — dev)', () => {
       Tags: Match.objectLike({
         Name: 'arrenda-stack-http-api',
       }),
+    });
+
+    template.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'arrenda-prod-retention-schedule',
+      ScheduleExpression: 'cron(0 4 * * ? *)',
+      State: 'ENABLED',
+      Targets: Match.arrayWith([
+        Match.objectLike({
+          Input: JSON.stringify({
+            source: 'arrenda.retention',
+            'detail-type': 'DailyRetentionReconcile',
+          }),
+        }),
+      ]),
     });
   });
 
@@ -192,13 +217,13 @@ describe('ArrendaStack (single stack — dev)', () => {
   });
 });
 
-describe('ArrendaStack (single stack — prod privateRds mode)', () => {
-  const prodTemplate = synthArrendaStack('prod');
+describe('ArrendaStack (opt-in privateRds=true mode)', () => {
+  const privateTemplate = synthArrendaStack(true);
 
-  test('places RDS in private isolated subnets and attaches Lambda to VPC', () => {
-    prodTemplate.resourceCountIs('AWS::EC2::NatGateway', 1);
+  test('places RDS in private isolated subnets with NAT Gateway and attaches Lambda to VPC', () => {
+    privateTemplate.resourceCountIs('AWS::EC2::NatGateway', 1);
 
-    prodTemplate.hasResourceProperties('AWS::RDS::DBInstance', {
+    privateTemplate.hasResourceProperties('AWS::RDS::DBInstance', {
       PubliclyAccessible: false,
       DeletionProtection: true,
       Tags: Match.arrayWith([
@@ -206,7 +231,7 @@ describe('ArrendaStack (single stack — prod privateRds mode)', () => {
       ]),
     });
 
-    prodTemplate.hasResourceProperties('AWS::Lambda::Function', {
+    privateTemplate.hasResourceProperties('AWS::Lambda::Function', {
       VpcConfig: Match.objectLike({
         SecurityGroupIds: Match.anyValue(),
         SubnetIds: Match.anyValue(),

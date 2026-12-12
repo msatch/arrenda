@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# Seeds AWS SSM Parameter Store parameters under /arrenda/{stage}/* without hardcoding secrets.
-# Usage: ./scripts/bootstrap-ssm.sh [-s dev|staging|prod] [-r us-east-1] [-p aws-profile] [--dry-run]
+# Seeds AWS SSM Parameter Store parameters under /arrenda/prod/* without hardcoding secrets.
+# Usage: ./scripts/bootstrap-ssm.sh [-r us-east-1] [-p aws-profile] [--dry-run]
 
 set -euo pipefail
 
-STAGE="dev"
 REGION="us-east-1"
 PROFILE=""
 DRY_RUN="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -s|--stage)   STAGE="$2"; shift 2 ;;
     -r|--region)  REGION="$2"; shift 2 ;;
     -p|--profile) PROFILE="$2"; shift 2 ;;
     --dry-run)    DRY_RUN="true"; shift ;;
     -h|--help)
-      echo "Usage: $0 [-s dev|staging|prod] [-r us-east-1] [-p aws-profile] [--dry-run]"
+      echo "Usage: $0 [-r us-east-1] [-p aws-profile] [--dry-run]"
       exit 0
       ;;
     *)
@@ -26,7 +24,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-PREFIX="/arrenda/${STAGE}"
+PREFIX="/arrenda/prod"
 
 prompt_plain() {
   local env_var="$1"
@@ -97,25 +95,29 @@ DB_HOST="$(prompt_plain ARRENDA_DB_HOST "RDS DB host" "localhost")"
 DB_PORT="$(prompt_plain ARRENDA_DB_PORT "RDS DB port" "5432")"
 DB_NAME="$(prompt_plain ARRENDA_DB_NAME "RDS DB name" "arrenda")"
 DB_USER="$(prompt_plain ARRENDA_DB_USERNAME "RDS DB username" "arrenda_app")"
-DOCS_BUCKET="$(prompt_plain ARRENDA_DOCS_BUCKET "Applicant docs S3 bucket" "arrenda-${STAGE}-applicant-docs")"
-FICHAS_BUCKET="$(prompt_plain ARRENDA_FICHAS_BUCKET "Fichas S3 bucket" "arrenda-${STAGE}-fichas")"
-DDB_TABLE="$(prompt_plain ARRENDA_DDB_TABLE "DynamoDB state table name" "arrenda-${STAGE}-state")"
+DOCS_BUCKET="$(prompt_plain ARRENDA_DOCS_BUCKET "Applicant docs S3 bucket" "arrenda-prod-applicant-docs")"
+FICHAS_BUCKET="$(prompt_plain ARRENDA_FICHAS_BUCKET "Fichas S3 bucket" "arrenda-prod-fichas")"
+DDB_TABLE="$(prompt_plain ARRENDA_DDB_TABLE "DynamoDB state table name" "arrenda-prod-state")"
 CF_URL="$(prompt_plain ARRENDA_CLOUDFRONT_URL "CloudFront URL (https://...)" "https://localhost:5173")"
 
 DB_PASSWORD="$(prompt_secret ARRENDA_DB_PASSWORD "RDS DB password (SecureString)")"
 LLM_API_KEY="$(prompt_secret ARRENDA_LLM_API_KEY "LLM API key (SecureString)")"
 JWT_SECRET="$(prompt_secret ARRENDA_JWT_SECRET "Auth JWT secret (SecureString)")"
+WEBHOOK_SECRET="$(prompt_secret ARRENDA_BILLING_WEBHOOK_SECRET "Billing webhook HMAC secret (SecureString)")"
+RETENTION_SECRET="$(prompt_secret ARRENDA_RETENTION_SECRET "Internal retention secret (SecureString)")"
 
-put_ssm_param "${PREFIX}/db/host"               "$DB_HOST"       "String"
-put_ssm_param "${PREFIX}/db/port"               "$DB_PORT"       "String"
-put_ssm_param "${PREFIX}/db/name"               "$DB_NAME"       "String"
-put_ssm_param "${PREFIX}/db/username"           "$DB_USER"       "String"
-put_ssm_param "${PREFIX}/db/password"           "$DB_PASSWORD"   "SecureString"
-put_ssm_param "${PREFIX}/storage/docs-bucket"   "$DOCS_BUCKET"   "String"
-put_ssm_param "${PREFIX}/storage/fichas-bucket" "$FICHAS_BUCKET" "String"
-put_ssm_param "${PREFIX}/dynamodb/table-name"   "$DDB_TABLE"     "String"
-put_ssm_param "${PREFIX}/app/cloudfront-url"    "$CF_URL"        "String"
-put_ssm_param "${PREFIX}/llm/api-key"           "$LLM_API_KEY"   "SecureString"
-put_ssm_param "${PREFIX}/auth/jwt-secret"       "$JWT_SECRET"    "SecureString"
+put_ssm_param "${PREFIX}/db/host"                   "$DB_HOST"          "String"
+put_ssm_param "${PREFIX}/db/port"                   "$DB_PORT"          "String"
+put_ssm_param "${PREFIX}/db/name"                   "$DB_NAME"          "String"
+put_ssm_param "${PREFIX}/db/username"               "$DB_USER"          "String"
+put_ssm_param "${PREFIX}/db/password"               "$DB_PASSWORD"      "SecureString"
+put_ssm_param "${PREFIX}/storage/docs-bucket"       "$DOCS_BUCKET"      "String"
+put_ssm_param "${PREFIX}/storage/fichas-bucket"     "$FICHAS_BUCKET"    "String"
+put_ssm_param "${PREFIX}/dynamodb/table-name"       "$DDB_TABLE"        "String"
+put_ssm_param "${PREFIX}/app/cloudfront-url"        "$CF_URL"           "String"
+put_ssm_param "${PREFIX}/llm/api-key"               "$LLM_API_KEY"      "SecureString"
+put_ssm_param "${PREFIX}/auth/jwt-secret"           "$JWT_SECRET"       "SecureString"
+put_ssm_param "${PREFIX}/billing/webhook-secret"    "$WEBHOOK_SECRET"   "SecureString"
+put_ssm_param "${PREFIX}/internal/retention-secret" "$RETENTION_SECRET" "SecureString"
 
-echo "Done seeding SSM parameters for stage '${STAGE}'."
+echo "Done seeding SSM parameters under ${PREFIX}."

@@ -7,7 +7,7 @@ use tower_http::trace::TraceLayer;
 use crate::application::health_service::HealthStatus;
 use crate::domain::chile::verification::VerificationInput;
 use crate::domain::entities::VerificationCheck;
-use crate::http::handlers::{auth_brokers, fichas, intake, properties, triage};
+use crate::http::handlers::{auth_brokers, billing, fichas, intake, properties, triage};
 use crate::http::state::AppState;
 
 /// Builds the full Axum router mounted under `/api/v1` covering all 5 V1 modules (Spec 00).
@@ -17,6 +17,18 @@ pub fn build_router(state: AppState) -> Router {
         // Auth
         .route("/auth/register", post(auth_brokers::register))
         .route("/auth/login", post(auth_brokers::login))
+        // Billing & Retention (Phase 6)
+        .route("/billing/summary", get(billing::get_summary))
+        .route("/billing/checkout", post(billing::create_checkout))
+        .route(
+            "/billing/webhooks/mercadopago",
+            post(billing::webhook_mercadopago),
+        )
+        .route("/billing/webhooks/flow", post(billing::webhook_flow))
+        .route(
+            "/internal/retention/reconcile",
+            post(billing::reconcile_retention),
+        )
         // Brokers (Module 1)
         .route(
             "/brokers/me",

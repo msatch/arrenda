@@ -19,20 +19,20 @@ flowchart LR
     end
 
     subgraph Storage["Private S3 Buckets"]
-        S3Web["s3://arrenda-{stage}-web<br/>(React + Vite + MUI SPA)"]
-        S3Docs["s3://arrenda-{stage}-applicant-docs<br/>(30-day Lifecycle Deletion)"]
-        S3Fichas["s3://arrenda-{stage}-fichas<br/>(Generated Ficha PDFs)"]
+        S3Web["s3://arrenda-prod-frontend-assets<br/>(React + Vite + MUI SPA)"]
+        S3Docs["s3://arrenda-prod-applicant-docs<br/>(30-day Lifecycle Deletion)"]
+        S3Fichas["s3://arrenda-prod-fichas<br/>(Generated Ficha PDFs)"]
     end
 
     subgraph Compute["Serverless Compute"]
         APIGW["API Gateway HTTP API (v2)<br/>/api/v1/*"]
-        Lambda["Rust Lambdalith (arrenda-api)<br/>Axum + lambda_http<br/>ARM64 provided.al2023"]
+        Lambda["Rust Lambdalith (arrenda-prod-api)<br/>Axum + lambda_http<br/>ARM64 provided.al2023"]
     end
 
     subgraph Data["Data & Configuration"]
-        RDS[("RDS PostgreSQL 16<br/>db.t4g.micro (Single-AZ, SSL)<br/>Source-of-Truth Entities")]
-        DDB[("DynamoDB<br/>arrenda-{stage}-state<br/>PAY_PER_REQUEST + GSI1 + TTL")]
-        SSM["AWS SSM Parameter Store<br/>/arrenda/{stage}/*<br/>(Standard + SecureString)"]
+        RDS[("RDS PostgreSQL 16<br/>arrenda-prod-pg (db.t4g.micro, SSL)<br/>Source-of-Truth Entities")]
+        DDB[("DynamoDB<br/>arrenda-prod-state<br/>PAY_PER_REQUEST + GSI1 + TTL")]
+        SSM["AWS SSM Parameter Store<br/>/arrenda/prod/*<br/>(Standard + SecureString)"]
     end
 
     subgraph External["External Services"]
@@ -70,7 +70,7 @@ arrenda/
 │   │   └── http/             # Axum HTTP routers, DTOs, auth/tenant extractors (/api/v1/*)
 │   └── Cargo.toml
 ├── frontend/                 # React + TypeScript + Vite + Material UI (neutral/token-ready)
-├── infra/                    # AWS CDK v2 (TypeScript) — single stack `arrenda-stack-{stage}`
+├── infra/                    # AWS CDK v2 (TypeScript) — single stack `arrenda-stack-prod`
 │   ├── bin/                  # CDK app entrypoint
 │   └── lib/
 │       ├── arrenda-stack.ts  # Single stack composing all modular constructs
@@ -90,16 +90,16 @@ arrenda/
 
 ### Single CDK Stack & Construct Topology (`infra/`)
 
-All AWS resources deploy in **one single CDK stack** (`arrenda-stack-{stage}`, e.g. `arrenda-stack-dev` / `arrenda-stack-prod`) defined in `infra/lib/arrenda-stack.ts`, cleanly organized into 5 modular CDK Constructs under `infra/lib/constructs/`.
+All AWS resources deploy in **one single production CDK stack** (`arrenda-stack-prod`) defined in `infra/lib/arrenda-stack.ts`, cleanly organized into 5 modular CDK Constructs under `infra/lib/constructs/`.
 
-**Resource Tagging Standard:** Every taggable AWS resource carries `"Name": "arrenda-stack-{resource_name}"` (e.g., `arrenda-stack-vpc`, `arrenda-stack-postgres`, `arrenda-stack-state-table`, `arrenda-stack-applicant-docs`, `arrenda-stack-fichas`, `arrenda-stack-frontend-assets`, `arrenda-stack-api-lambda`, `arrenda-stack-http-api`, `arrenda-stack-cloudfront`), enforced via explicit resource tags and the `ResourceNameTagger` CDK Aspect (`infra/lib/aspects/resource-name-tagger.ts`), alongside `Project: arrenda` and `Stage: {stage}`.
+**Resource Tagging Standard:** Every taggable AWS resource carries `"Name": "arrenda-stack-{resource_name}"` (e.g., `arrenda-stack-vpc`, `arrenda-stack-postgres`, `arrenda-stack-state-table`, `arrenda-stack-applicant-docs`, `arrenda-stack-fichas`, `arrenda-stack-frontend-assets`, `arrenda-stack-api-lambda`, `arrenda-stack-http-api`, `arrenda-stack-cloudfront`), enforced via explicit resource tags and the `ResourceNameTagger` CDK Aspect (`infra/lib/aspects/resource-name-tagger.ts`), alongside `Project: arrenda` and `Stage: prod`.
 
 | Construct (`infra/lib/constructs/`) | Primary Resources |
 |---|---|
-| `NetworkConstruct` | VPC, public/isolated subnets, Security Groups (no NAT Gateway in `dev` to eliminate ~$32/mo idle cost). |
-| `DataConstruct` | RDS PostgreSQL 16 (`db.t4g.micro`, Single-AZ, gp3 20 GB, `rds.force_ssl=1`, password from SSM SecureString `/arrenda/{stage}/db/password` via `SecretValue.ssmSecure` — zero Secrets Manager cost) + DynamoDB table `arrenda-{stage}-state` (`PAY_PER_REQUEST`, `PK`/`SK`, `GSI1`, TTL). |
+| `NetworkConstruct` | VPC, public/isolated subnets, Security Groups (`natGateways: 0` default to eliminate ~$32/mo idle cost; opt-in `-c privateRds=true` enables NAT + private VPC). |
+| `DataConstruct` | RDS PostgreSQL 16 (`arrenda-prod-pg`, `db.t4g.micro`, Single-AZ, gp3 20 GB, `rds.force_ssl=1`, password from SSM SecureString `/arrenda/prod/db/password` via `SecretValue.ssmSecure` — zero Secrets Manager cost) + DynamoDB table `arrenda-prod-state` (`PAY_PER_REQUEST`, `PK`/`SK`, `GSI1`, TTL, PITR). |
 | `StorageConstruct` | Private S3 buckets: `applicant-docs` (30-day lifecycle expiration) and `fichas` (generated PDFs). All with Block Public Access enabled. |
-| `BackendConstruct` | Rust Lambda function (`arrenda-api`, ARM64 `provided.al2023`), API Gateway HTTP API (v2), least-privilege IAM roles, SSM parameter read permissions. |
+| `BackendConstruct` | Rust Lambda function (`arrenda-prod-api`, ARM64 `provided.al2023`), API Gateway HTTP API (v2), daily EventBridge retention reconciliation rule (`04:00 UTC`), least-privilege IAM roles, SSM parameter read permissions. |
 | `FrontendConstruct` | Private `frontend-assets` S3 bucket (co-located with CloudFront so CDK attaches the OAC `AWS::S3::BucketPolicy` cleanly) + CloudFront distribution with OAC and `/api/*` cache-disabled behavior routed to API Gateway. |
 
 ---
@@ -128,33 +128,35 @@ The backend is deployed as a **single Rust Lambdalith** behind API Gateway HTTP 
 | Store | Purpose & Access Pattern | Owned Entities / Keys | Retention & Lifecycle |
 |---|---|---|---|
 | **RDS PostgreSQL 16** | Relational source-of-truth, complex filtering, joins, broker dashboards, audit trail. | `brokers`, `properties`, `applications`, `participants`, `documents`, `extractions`, `verification_checks`, `landlord_shares` | Persistent (anonymized audit metadata retained after raw docs expire). |
-| **DynamoDB (`arrenda-{stage}-state`)** | Single-table hot/ephemeral state (`PK`, `SK`, `GSI1PK`/`GSI1SK`, `ttl`). Sub-10ms key-value lookups. | Intake save-and-resume sessions, private delegate links (`co_applicant` / `aval`), async extraction job state, rate-limit counters, landlord share token lookups. | Automatic expiration via DynamoDB TTL. |
+| **DynamoDB (`arrenda-prod-state`)** | Single-table hot/ephemeral state (`PK`, `SK`, `GSI1PK`/`GSI1SK`, `ttl`). Sub-10ms key-value lookups. | Intake save-and-resume sessions, private delegate links (`co_applicant` / `aval`), async extraction job state, webhook idempotency (`WEBHOOK#<provider>#<event_id>`), rate-limit counters, landlord share token lookups. | Automatic expiration via DynamoDB TTL. |
 | **S3 (`applicant-docs`)** | Private binary storage for sensitive Chilean PDFs/images (Cédula, Liquidaciones, AFP, SII, Dicom). | Raw uploaded files keyed by `{broker_id}/{application_id}/{participant_id}/{document_id}`. | **Mandatory 30-day S3 Lifecycle deletion** (Ley 21.719 compliance). |
 | **S3 (`fichas`)** | Private storage for generated 1-page *Ficha del Postulante* PDFs and optional renamed bundles. | `{broker_id}/{application_id}/ficha-{share_id}.pdf` | Configurable expiration aligned with landlord share TTL. |
 | **S3 (`web`)** | Static frontend SPA assets built by Vite. | `index.html`, `/assets/*` | Replaced on deploy + CloudFront invalidation. |
-| **SSM Parameter Store** | Centralized runtime configuration & secrets under `/arrenda/{stage}/*`. | `db/*`, `storage/*`, `dynamodb/table-name`, `app/cloudfront-url`, `llm/api-key`, `auth/jwt-secret` | Versioned in AWS SSM (Standard tier = free). |
+| **SSM Parameter Store** | Centralized runtime configuration & secrets under `/arrenda/prod/*`. | `db/*`, `storage/*`, `dynamodb/table-name`, `app/cloudfront-url`, `llm/api-key`, `auth/jwt-secret`, `billing/webhook-secret`, `internal/retention-secret` | Versioned in AWS SSM (Standard tier = free). |
 
 ### Canonical SSM Parameter Paths
-All environments (`dev`, `prod`) read configuration from:
-- `/arrenda/{stage}/db/{host,port,name,username,password}` (`password` as `SecureString`)
-- `/arrenda/{stage}/storage/{docs-bucket,fichas-bucket}`
-- `/arrenda/{stage}/dynamodb/table-name`
-- `/arrenda/{stage}/app/cloudfront-url`
-- `/arrenda/{stage}/llm/api-key` (`SecureString`)
-- `/arrenda/{stage}/auth/jwt-secret` (`SecureString`)
+The single production environment (`prod`) reads configuration from:
+- `/arrenda/prod/db/{host,port,name,username,password}` (`password` as `SecureString`)
+- `/arrenda/prod/storage/{docs-bucket,fichas-bucket}`
+- `/arrenda/prod/dynamodb/table-name`
+- `/arrenda/prod/app/cloudfront-url`
+- `/arrenda/prod/llm/api-key` (`SecureString`)
+- `/arrenda/prod/auth/jwt-secret` (`SecureString`)
+- `/arrenda/prod/billing/webhook-secret` (`SecureString`)
+- `/arrenda/prod/internal/retention-secret` (`SecureString`)
 
 ---
 
-## 5. Networking & Cost Optimization (Dev / MVP Estimate)
+## 5. Networking & Cost Optimization (`prod` Ultra-Low-Cost Estimate)
 
 The architecture is engineered for **solo-developer bootstrap economics** while remaining production-ready:
 
-- **No NAT Gateway in `dev` (`privateRds: false`):** A single AWS NAT Gateway costs ~$32/mo idle before data transfer. In `dev`, `privateRds: false` places RDS in public subnets with mandatory TLS (`rds.force_ssl = 1`) and keeps Lambda outside the VPC so Lambda reaches RDS over TLS at **$0 networking cost**. For hardened `prod`, flipping a single config flag (`privateRds: true` + `natGateways >= 1`) moves RDS to `PRIVATE_ISOLATED` subnets and attaches `ApiFunction` to VPC private subnets.
-- **Zero Secrets Manager Cost:** RDS credentials use `SecretValue.ssmSecure('/arrenda/{stage}/db/password')` directly from SSM Parameter Store (Standard tier = $0/mo), seeded via `scripts/bootstrap-ssm.{ps1,sh}` before the first `cdk deploy`.
+- **No NAT Gateway by default (`privateRds: false`, `natGateways: 0`):** A single AWS NAT Gateway costs ~$32/mo idle before data transfer. By default, `privateRds: false` places RDS in public subnets with mandatory TLS (`rds.force_ssl = 1`) and keeps Lambda outside the VPC so Lambda reaches RDS over TLS at **$0 networking cost**. For hardened private VPC networking, pass `-c privateRds=true` (enables `natGateways: 1`, moves RDS to `PRIVATE_ISOLATED` subnets, and attaches Lambda to VPC private subnets).
+- **Zero Secrets Manager Cost:** RDS credentials use `SecretValue.ssmSecure('/arrenda/prod/db/password')` directly from SSM Parameter Store (Standard tier = $0/mo), seeded via `scripts/bootstrap-ssm.{ps1,sh}` before the first `cdk deploy`.
 - **ARM64 Graviton Everywhere:** Both Lambda (`provided.al2023`, `arm64`) and RDS (`db.t4g.micro`) run on Graviton for ~20% lower cost and better price/performance.
 - **Pay-Per-Request Serverless:** API Gateway HTTP API (v2), Lambda, DynamoDB `PAY_PER_REQUEST`, S3, CloudFront, and SSM Standard tier all scale to **$0** when idle.
 
-### Estimated Monthly Cost (USD — `dev` / Early MVP)
+### Estimated Monthly Cost (USD — Single `prod` MVP)
 
 | Service | Configuration | Est. Monthly Cost (USD) |
 |---|---|---|
@@ -164,7 +166,7 @@ The architecture is engineered for **solo-developer bootstrap economics** while 
 | **DynamoDB** | `PAY_PER_REQUEST`, low MVP volume | ~$0.00–$0.50 |
 | **S3 + CloudFront** | <10 GB storage, <100 GB transfer | ~$0.00–$1.00 |
 | **SSM Parameter Store** | Standard tier + SecureString | $0.00 |
-| **NAT Gateway** | Omitted in `dev`/MVP | $0.00 *(saves ~$32/mo)* |
+| **NAT Gateway** | Omitted by default (`privateRds: false`) | $0.00 *(saves ~$32/mo)* |
 | **Total AWS Infra** | | **~$1–$3/mo (Year 1) · ~$16–$20/mo (Post-Free Tier)** |
 
 *(Excludes variable Multimodal LLM API token usage, which scales strictly per evaluated applicant.)*
@@ -194,10 +196,10 @@ Chile's **Ley 21.719** (Personal Data Protection) and applicant trust are first-
 
 ### Common Commands
 ```bash
-# 1. Seed SSM parameters for a stage (interactive/env-driven, no hardcoded secrets)
-./scripts/bootstrap-ssm.sh -s dev -r us-east-1
+# 1. Seed SSM parameters for prod (interactive/env-driven, no hardcoded secrets)
+./scripts/bootstrap-ssm.sh -r us-east-1
 # Windows PowerShell:
-# .\scripts\bootstrap-ssm.ps1 -Stage dev -Region us-east-1
+# .\scripts\bootstrap-ssm.ps1 -Region us-east-1
 
 # 2. Run Rust backend locally
 cd backend

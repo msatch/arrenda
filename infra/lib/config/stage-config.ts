@@ -1,6 +1,6 @@
 import { RemovalPolicy } from 'aws-cdk-lib';
 
-export type StageName = 'dev' | 'prod';
+export type StageName = 'prod';
 
 export interface StageConfig {
   readonly stage: StageName;
@@ -10,15 +10,16 @@ export interface StageConfig {
   readonly ssmPrefix: string;
   /**
    * Number of NAT Gateways in the VPC.
-   * Defaults to 0 in dev/MVP to avoid ~$32/mo per NAT Gateway idle cost.
+   * Defaults to 0 even in prod to avoid ~$32/mo idle NAT cost.
+   * Pass `-c privateRds=true` to opt into private VPC + 1 NAT Gateway.
    */
   readonly natGateways: number;
   /**
-   * When false (dev/MVP zero-NAT mode), RDS is placed in PUBLIC subnets with
-   * mandatory TLS (`rds.force_ssl = 1`) so the Lambda outside the VPC can reach
+   * When false (default zero-NAT mode), RDS is placed in PUBLIC subnets with
+   * mandatory TLS (`rds.force_ssl = 1`) so the Lambda outside the VPC reaches
    * PostgreSQL at $0 networking cost.
-   * When true (prod with `natGateways >= 1`), RDS is placed in PRIVATE_ISOLATED
-   * subnets and the Lambda attaches to PRIVATE_WITH_EGRESS subnets.
+   * When true (`-c privateRds=true`), RDS is placed in PRIVATE_ISOLATED subnets
+   * and Lambda attaches to PRIVATE_WITH_EGRESS subnets behind a NAT Gateway.
    */
   readonly privateRds: boolean;
   readonly rdsBackupRetentionDays: number;
@@ -29,31 +30,32 @@ export interface StageConfig {
   readonly corsAllowedOrigins: string[];
 }
 
-export function getStageConfig(
-  rawStage: string | undefined,
-  regionOverride?: string,
-  accountOverride?: string,
-): StageConfig {
-  const stage: StageName = rawStage === 'prod' ? 'prod' : 'dev';
-  const isProd = stage === 'prod';
-  const region = regionOverride ?? process.env.CDK_DEFAULT_REGION ?? 'us-east-1';
-  const account = accountOverride ?? process.env.CDK_DEFAULT_ACCOUNT;
+export interface StageConfigOptions {
+  readonly regionOverride?: string;
+  readonly accountOverride?: string;
+  readonly privateRds?: boolean;
+}
+
+export function getStageConfig(options: StageConfigOptions = {}): StageConfig {
+  const stage: StageName = 'prod';
+  const privateRds = options.privateRds ?? false;
+  const region =
+    options.regionOverride ?? process.env.CDK_DEFAULT_REGION ?? 'us-east-1';
+  const account = options.accountOverride ?? process.env.CDK_DEFAULT_ACCOUNT;
 
   return {
     stage,
-    isProd,
+    isProd: true,
     region,
     account,
     ssmPrefix: `/arrenda/${stage}`,
-    natGateways: isProd ? 1 : 0,
-    privateRds: isProd,
-    rdsBackupRetentionDays: isProd ? 7 : 1,
-    rdsDeletionProtection: isProd,
-    dynamoPitr: isProd,
+    natGateways: privateRds ? 1 : 0,
+    privateRds,
+    rdsBackupRetentionDays: 7,
+    rdsDeletionProtection: true,
+    dynamoPitr: true,
     lambdaMemoryMb: 512,
-    removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
-    corsAllowedOrigins: isProd
-      ? ['https://app.arrendatarioexpress.cl']
-      : ['*'],
+    removalPolicy: RemovalPolicy.RETAIN,
+    corsAllowedOrigins: ['*'],
   };
 }

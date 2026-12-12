@@ -3,12 +3,14 @@ import { RequireBrokerAuth } from './auth';
 import { BrokerLayout } from '../shared/components/BrokerLayout';
 import { PublicFlowLayout } from '../shared/components/PublicFlowLayout';
 import { AuthPage } from '../features/broker/AuthPage';
+import { BillingPage } from '../features/broker/BillingPage';
 import { BrokerProfilePage } from '../features/broker/BrokerProfilePage';
 import { DashboardPage } from '../features/broker/DashboardPage';
 import { CreatePropertyPage } from '../features/broker/CreatePropertyPage';
 import { PropertyDetailPage } from '../features/broker/PropertyDetailPage';
 import { ApplicationReviewPage } from '../features/broker/ApplicationReviewPage';
 import { CandidateComparisonPage } from '../features/broker/CandidateComparisonPage';
+import { RentCalculatorPage } from '../features/calculator/RentCalculatorPage';
 import { PropertyIntakePage } from '../features/applicant/PropertyIntakePage';
 import { ResumeApplicationPage } from '../features/applicant/ResumeApplicationPage';
 import { DelegateUploadPage } from '../features/applicant/DelegateUploadPage';
@@ -35,6 +37,7 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/dashboard', element: <DashboardPage /> },
           { path: '/dashboard/perfil', element: <BrokerProfilePage /> },
+          { path: '/dashboard/planes', element: <BillingPage /> },
           { path: '/dashboard/properties/new', element: <CreatePropertyPage /> },
           { path: '/dashboard/properties/:id', element: <PropertyDetailPage /> },
           {
@@ -56,6 +59,7 @@ export const routes: RouteObject[] = [
       { path: '/apply/:resumeToken', element: <ResumeApplicationPage /> },
       { path: '/delegate/:delegateToken', element: <DelegateUploadPage /> },
       { path: '/ficha/:shareToken', element: <FichaViewPage /> },
+      { path: '/calculadora', element: <RentCalculatorPage /> },
     ],
   },
   {

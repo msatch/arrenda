@@ -101,7 +101,7 @@ jobs:
         run: npm test
 
       - name: Synthesize CloudFormation templates
-        run: npx cdk synth -c stage=dev
+        run: npx cdk synth
 
   frontend:
     name: Frontend (React + Vite + MUI)

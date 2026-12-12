@@ -71,12 +71,46 @@ async fn main() -> Result<(), lambda_http::Error> {
     };
 
     let port = config.port;
-    let state = AppState::new(config, repo, sessions, storage, extractor);
+    let state = AppState::new(config, Arc::clone(&repo), sessions, storage, extractor);
     let app = build_router(state);
 
     if is_lambda {
-        info!("Starting arrenda-api in AWS Lambda mode");
-        lambda_http::run(app).await?;
+        info!("Starting arrenda-api in AWS Lambda mode (HTTP + EventBridge)");
+        let retention_repo = Arc::clone(&repo);
+        let http_app = app.clone();
+        lambda_http::lambda_runtime::run(lambda_http::lambda_runtime::service_fn(
+            move |event: lambda_http::lambda_runtime::LambdaEvent<serde_json::Value>| {
+                let retention_repo = Arc::clone(&retention_repo);
+                let http_app = http_app.clone();
+                async move {
+                    if event.payload.get("source").and_then(|v| v.as_str())
+                        == Some("arrenda.retention")
+                    {
+                        let now = chrono::Utc::now();
+                        let count = retention_repo.purge_expired_documents(now).await?;
+                        info!(
+                            purged_documents_count = count,
+                            reconciled_at = %now,
+                            "Completed scheduled Ley 21.719 retention reconciliation"
+                        );
+                        return Ok::<serde_json::Value, lambda_http::Error>(serde_json::json!({
+                            "purged_documents_count": count,
+                            "reconciled_at": now,
+                        }));
+                    }
+
+                    let lambda_req: lambda_http::request::LambdaRequest =
+                        serde_json::from_value(event.payload)?;
+                    let response = lambda_http::tower::ServiceExt::oneshot(
+                        lambda_http::Adapter::from(http_app),
+                        lambda_http::lambda_runtime::LambdaEvent::new(lambda_req, event.context),
+                    )
+                    .await?;
+                    Ok(serde_json::to_value(response)?)
+                }
+            },
+        ))
+        .await?;
     } else {
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let listener = tokio::net::TcpListener::bind(addr).await?;

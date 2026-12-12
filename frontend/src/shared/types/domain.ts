@@ -268,3 +268,34 @@ export interface CreateFichaResponse {
   share_url: string;
   whatsapp_message: string;
 }
+
+export type BillingProvider = 'mercadopago' | 'flow';
+
+export interface PlanOffer {
+  plan_tier: PlanTier;
+  name: string;
+  price_clp: number;
+  billing_period: string;
+  credits: number;
+  description: string;
+}
+
+export interface BillingSummary {
+  plan_tier: PlanTier;
+  credits_remaining: number;
+  plans: PlanOffer[];
+}
+
+export interface CreateCheckoutRequest {
+  plan_tier: Exclude<PlanTier, 'free'>;
+  provider: BillingProvider;
+}
+
+export interface CreateCheckoutResponse {
+  checkout_id: string;
+  checkout_url: string;
+  provider: BillingProvider;
+  amount_clp: number;
+  credits_to_grant: number;
+  status: string;
+}

@@ -5,6 +5,8 @@ import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -35,6 +37,7 @@ function resolveLambdaAssetPath(): string {
 export class BackendConstruct extends Construct {
   public readonly apiFunction: lambda.Function;
   public readonly httpApi: apigwv2.HttpApi;
+  public readonly retentionScheduleRule: events.Rule;
 
   constructor(scope: Construct, id: string, props: BackendConstructProps) {
     super(scope, id);
@@ -120,6 +123,27 @@ export class BackendConstruct extends Construct {
       methods: [apigwv2.HttpMethod.ANY],
       integration: lambdaIntegration,
     });
+
+    // Daily Ley 21.719 30-day document retention reconciliation (04:00 UTC / 01:00 CLT)
+    this.retentionScheduleRule = new events.Rule(this, 'RetentionScheduleRule', {
+      ruleName: `arrenda-${config.stage}-retention-schedule`,
+      description:
+        'Daily 04:00 UTC trigger for Ley 21.719 30-day document retention reconciliation',
+      schedule: events.Schedule.cron({ minute: '0', hour: '4' }),
+      targets: [
+        new targets.LambdaFunction(this.apiFunction, {
+          event: events.RuleTargetInput.fromObject({
+            source: 'arrenda.retention',
+            'detail-type': 'DailyRetentionReconcile',
+          }),
+        }),
+      ],
+    });
+    Tags.of(this.retentionScheduleRule).add(
+      'Name',
+      'arrenda-stack-retention-schedule',
+      { priority: 200 },
+    );
 
     new CfnOutput(this, 'HttpApiEndpoint', {
       value: this.httpApi.apiEndpoint,
