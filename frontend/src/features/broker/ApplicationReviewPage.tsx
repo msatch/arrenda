@@ -16,6 +16,7 @@ import {
   List,
   ListItemButton,
   ListItemText,
+  MenuItem,
   Paper,
   Snackbar,
   Stack,
@@ -26,6 +27,8 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import PreviewOutlinedIcon from '@mui/icons-material/PreviewOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import {
@@ -36,14 +39,18 @@ import {
   useUpdateVerificationCheckMutation,
 } from '../../api/applications';
 import { ApiError } from '../../api/client';
-import { useCreateFichaMutation } from '../../api/fichas';
+import { useCreateFichaMutation, usePreviewFichaMutation } from '../../api/fichas';
+import type { FichaPayload } from '../landlord/api';
 import type {
+  ApplicationStatus,
   CreateFichaResponse,
   Document,
+  DocumentUploadStatus,
   VerificationCheck,
   VerificationSeverity,
 } from '../../shared/types/domain';
 import { formatClp } from '../../shared/utils/chile';
+import { designTokens } from '../../theme';
 import { copyTextToClipboard } from './whatsapp';
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -56,6 +63,23 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   boletas: 'Boletas de Honorarios',
   f29: 'Formulario 29 (IVA)',
   dicom_cmf: 'Informe Comercial (Dicom / CMF)',
+};
+
+const DOC_STATUS_LABELS: Record<DocumentUploadStatus, string> = {
+  uploaded: 'Subido',
+  processing: 'Validando...',
+  valid: 'Verificado',
+  rejected_unreadable: 'Rechazado (ilegible)',
+  wrong_type: 'Tipo incorrecto',
+};
+
+const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
+  prequalifying: 'Pre-calificando',
+  incomplete_docs: 'Docs Incompletos',
+  ready_for_review: 'Listo para Revisar',
+  sent_to_landlord: 'Enviado al Propietario',
+  approved: 'Aprobado',
+  rejected: 'Descartado',
 };
 
 const SEVERITY_CONFIG: Record<
@@ -76,6 +100,7 @@ export function ApplicationReviewPage() {
   const updateCheckMutation = useUpdateVerificationCheckMutation(id);
   const presignViewMutation = usePresignDocumentViewMutation();
   const createFichaMutation = useCreateFichaMutation(id);
+  const previewFichaMutation = usePreviewFichaMutation(id);
 
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -83,6 +108,9 @@ export function ApplicationReviewPage() {
   const [brokerNotes, setBrokerNotes] = useState('');
   const [overrideCheck, setOverrideCheck] = useState<VerificationCheck | null>(null);
   const [overrideNote, setOverrideNote] = useState('');
+
+  const [fichaPreviewOpen, setFichaPreviewOpen] = useState(false);
+  const [fichaPreviewData, setFichaPreviewData] = useState<FichaPayload | null>(null);
 
   const [fichaModalOpen, setFichaModalOpen] = useState(false);
   const [fichaPin, setFichaPin] = useState('');
@@ -113,6 +141,11 @@ export function ApplicationReviewPage() {
     }
   };
 
+  const handleStatusChange = async (nextStatus: ApplicationStatus) => {
+    await updateAppMutation.mutateAsync({ status: nextStatus });
+    setSnackbarMessage(`Estado actualizado a ${APPLICATION_STATUS_LABELS[nextStatus]}.`);
+  };
+
   const handleSaveNotes = async () => {
     await updateAppMutation.mutateAsync({
       broker_notes: brokerNotes.trim() || null,
@@ -123,6 +156,16 @@ export function ApplicationReviewPage() {
   const handleReverify = async () => {
     await runVerifyMutation.mutateAsync();
     setSnackbarMessage('Verificación re-ejecutada correctamente.');
+  };
+
+  const handleOpenFichaPreview = async () => {
+    setFichaPreviewOpen(true);
+    try {
+      const payload = await previewFichaMutation.mutateAsync();
+      setFichaPreviewData(payload);
+    } catch {
+      setSnackbarMessage('No pudimos cargar la vista previa de la Ficha.');
+    }
   };
 
   const handleOpenOverride = (check: VerificationCheck) => {
@@ -192,10 +235,10 @@ export function ApplicationReviewPage() {
   return (
     <Stack spacing={3}>
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
+        direction={{ xs: 'column', md: 'row' }}
         spacing={2}
         justifyContent="space-between"
-        alignItems={{ xs: 'flex-start', sm: 'center' }}
+        alignItems={{ xs: 'flex-start', md: 'center' }}
       >
         <Box>
           <Button
@@ -207,16 +250,55 @@ export function ApplicationReviewPage() {
           >
             Volver a {data.property.title}
           </Button>
-          <Typography variant="h5" component="h1">
-            Revisión de postulante: {primaryParticipant?.full_name ?? 'Sin nombre'}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Estado: {data.application.status} · {data.participants.length} participante(s) ·{' '}
-            {data.documents.length} documento(s)
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+            <Typography variant="h5" component="h1">
+              Revisión de postulante: {primaryParticipant?.full_name ?? 'Sin nombre'}
+            </Typography>
+            <Chip
+              size="small"
+              color={
+                data.application.status === 'approved' ||
+                data.application.status === 'ready_for_review'
+                  ? 'success'
+                  : data.application.status === 'rejected'
+                    ? 'error'
+                    : 'default'
+              }
+              label={
+                APPLICATION_STATUS_LABELS[data.application.status] ?? data.application.status
+              }
+            />
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {data.participants.length} participante(s) · {data.documents.length} documento(s)
+            {primaryParticipant?.rut ? ` · RUT ${primaryParticipant.rut}` : ''}
           </Typography>
         </Box>
 
-        <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center">
+          <TextField
+            select
+            size="small"
+            label="Etapa"
+            value={data.application.status}
+            onChange={(e) => void handleStatusChange(e.target.value as ApplicationStatus)}
+            sx={{ minWidth: 185 }}
+          >
+            <MenuItem value="prequalifying">Pre-calificando</MenuItem>
+            <MenuItem value="incomplete_docs">Docs Incompletos</MenuItem>
+            <MenuItem value="ready_for_review">Listo para Revisar</MenuItem>
+            <MenuItem value="sent_to_landlord">Enviado al Propietario</MenuItem>
+            <MenuItem value="approved">Aprobado</MenuItem>
+            <MenuItem value="rejected">Descartado</MenuItem>
+          </TextField>
+
+          <Button
+            variant="outlined"
+            startIcon={<PreviewOutlinedIcon />}
+            onClick={() => void handleOpenFichaPreview()}
+          >
+            Vista previa Ficha
+          </Button>
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -238,6 +320,37 @@ export function ApplicationReviewPage() {
           </Button>
         </Stack>
       </Stack>
+
+      {data.latest_share ? (
+        <Alert
+          severity="info"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              component={RouterLink}
+              to={`/ficha/${data.latest_share.share_token}`}
+              endIcon={<OpenInNewIcon />}
+            >
+              Ver Ficha compartida
+            </Button>
+          }
+        >
+          Ficha enviada al propietario · Decisión:{' '}
+          <strong>
+            {data.latest_share.landlord_decision === 'approved'
+              ? 'Aprobado'
+              : data.latest_share.landlord_decision === 'more_info'
+                ? 'Solicitó más información'
+                : data.latest_share.landlord_decision === 'rejected'
+                  ? 'Pidió otro candidato'
+                  : 'Pendiente de respuesta'}
+          </strong>
+          {data.latest_share.landlord_comment
+            ? ` — "${data.latest_share.landlord_comment}"`
+            : ''}
+        </Alert>
+      ) : null}
 
       <Grid container spacing={3}>
         {/* Left Pane: Uploaded Documents & Presigned Preview */}
@@ -264,7 +377,7 @@ export function ApplicationReviewPage() {
                       <DescriptionOutlinedIcon fontSize="small" sx={{ mr: 1.5 }} />
                       <ListItemText
                         primary={DOC_TYPE_LABELS[doc.doc_type] ?? doc.doc_type}
-                        secondary={`Estado: ${doc.upload_status} · ${doc.mime_type}`}
+                        secondary={`${DOC_STATUS_LABELS[doc.upload_status] ?? doc.upload_status} · ${doc.mime_type}`}
                       />
                     </ListItemButton>
                   ))}
@@ -327,16 +440,22 @@ export function ApplicationReviewPage() {
         <Grid size={{ xs: 12, md: 7 }}>
           <Stack spacing={3}>
             {data.summary ? (
-              <Paper variant="outlined" sx={{ p: 2.5 }}>
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2.5,
+                  borderLeft: `4px solid ${designTokens.emerald}`,
+                }}
+              >
                 <Typography variant="subtitle1" fontWeight={600} gutterBottom>
                   Resumen financiero verificado
                 </Typography>
-                <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Stack direction="row" spacing={4} flexWrap="wrap" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   <Box>
                     <Typography variant="caption" color="text.secondary">
                       Renta líquida verificada
                     </Typography>
-                    <Typography variant="h6">
+                    <Typography variant="h6" fontWeight={700}>
                       {data.summary.verified_income_clp !== null
                         ? formatClp(data.summary.verified_income_clp)
                         : 'Pendiente'}
@@ -346,10 +465,19 @@ export function ApplicationReviewPage() {
                     <Typography variant="caption" color="text.secondary">
                       Relación renta / arriendo
                     </Typography>
-                    <Typography variant="h6">
+                    <Typography variant="h6" fontWeight={700}>
                       {data.summary.income_ratio !== null
                         ? `${data.summary.income_ratio.toFixed(1)}x`
                         : 'Pendiente'}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Señales automáticas
+                    </Typography>
+                    <Typography variant="h6" fontWeight={700}>
+                      {data.summary.pass_count} OK · {data.summary.amber_count} ámbar ·{' '}
+                      {data.summary.red_count} alertas
                     </Typography>
                   </Box>
                 </Stack>
@@ -453,6 +581,88 @@ export function ApplicationReviewPage() {
           </Stack>
         </Grid>
       </Grid>
+
+      {/* Executive Ficha Preview Dialog (0 credits consumed) */}
+      <Dialog
+        open={fichaPreviewOpen}
+        onClose={() => setFichaPreviewOpen(false)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle>Vista previa — Ficha del Postulante (sin costo de crédito)</DialogTitle>
+        <DialogContent dividers>
+          {previewFichaMutation.isPending || !fichaPreviewData ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress />
+            </Box>
+          ) : (
+            <Stack spacing={2}>
+              <Box
+                sx={{
+                  bgcolor: designTokens.navy,
+                  color: '#FFFFFF',
+                  p: 2,
+                  borderRadius: 1.5,
+                }}
+              >
+                <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
+                  {fichaPreviewData.broker.agency_name ?? fichaPreviewData.broker.full_name} ·{' '}
+                  {fichaPreviewData.property.title} ({fichaPreviewData.property.comuna})
+                </Typography>
+                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.78)' }}>
+                  Postulante: {fichaPreviewData.applicant.full_name} · Renta verificada:{' '}
+                  {formatClp(fichaPreviewData.applicant.verified_monthly_income_clp)} (
+                  {fichaPreviewData.applicant.rent_to_income_ratio.toFixed(1)}x)
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={1} flexWrap="wrap">
+                <Chip
+                  color={fichaPreviewData.applicant.meets_requirements ? 'success' : 'warning'}
+                  label={
+                    fichaPreviewData.applicant.meets_requirements
+                      ? 'Cumple requisitos'
+                      : 'Requiere revisión'
+                  }
+                />
+                {fichaPreviewData.applicant.employer_name ? (
+                  <Chip
+                    variant="outlined"
+                    label={`Empleador: ${fichaPreviewData.applicant.employer_name}`}
+                  />
+                ) : null}
+                {fichaPreviewData.applicant.afp_paid_months_12m != null ? (
+                  <Chip
+                    variant="outlined"
+                    label={`${fichaPreviewData.applicant.afp_paid_months_12m}/12 AFP pagadas`}
+                  />
+                ) : null}
+              </Stack>
+
+              {fichaPreviewData.broker_notes ? (
+                <Alert severity="info">
+                  Recomendación del corredor: {fichaPreviewData.broker_notes}
+                </Alert>
+              ) : null}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setFichaPreviewOpen(false)}>Cerrar</Button>
+          <Button
+            variant="contained"
+            startIcon={<ShareOutlinedIcon />}
+            onClick={() => {
+              setFichaPreviewOpen(false);
+              setCreatedFicha(null);
+              setFichaError(null);
+              setFichaModalOpen(true);
+            }}
+          >
+            Generar enlace para propietario
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Override Check Dialog */}
       <Dialog

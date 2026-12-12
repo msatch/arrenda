@@ -90,7 +90,11 @@ impl ArrendaRepository for InMemoryRepository {
             .brokers
             .get_mut(&broker_id)
             .ok_or_else(|| DomainError::NotFound("Corredor no encontrado".to_string()))?;
-        broker.plan_tier = plan_tier;
+        if !(plan_tier == PlanTier::Prepago
+            && matches!(broker.plan_tier, PlanTier::Independiente | PlanTier::Pro))
+        {
+            broker.plan_tier = plan_tier;
+        }
         broker.credits_remaining = broker.credits_remaining.saturating_add(credits_to_add);
         Ok(broker.clone())
     }

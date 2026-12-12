@@ -149,7 +149,7 @@ pub trait SessionStore: Send + Sync {
     async fn delete_item(&self, pk: &str, sk: &str) -> Result<(), DomainError>;
 }
 
-/// Private object storage port generating short-lived signed URLs.
+/// Private object storage port generating short-lived signed URLs and reading private objects.
 #[async_trait]
 pub trait DocumentStorage: Send + Sync {
     async fn presign_upload_url(
@@ -166,6 +166,14 @@ pub trait DocumentStorage: Send + Sync {
         object_key: &str,
         expires_in_secs: u64,
     ) -> Result<String, DomainError>;
+
+    async fn get_object_bytes(
+        &self,
+        _bucket: &str,
+        _object_key: &str,
+    ) -> Result<Option<Vec<u8>>, DomainError> {
+        Ok(None)
+    }
 }
 
 /// Multimodal LLM Vision / Mock document classification & extraction port.

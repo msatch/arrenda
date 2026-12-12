@@ -1,40 +1,52 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::domain::chile::income::RentSpec;
+use crate::domain::chile::income::{ApplicantIncomeSeries, RentSpec};
 use crate::domain::chile::verification::{
     AfpContributionRecord, CommercialReportRecord, PaystubRecord, VerificationInput,
 };
 use crate::domain::entities::{
-    Application, ApplicationStatus, Document, DocumentType, DocumentUploadStatus, Extraction,
-    LandlordShare, Participant, ParticipantRole, Property, VerificationCheck, VerificationSeverity,
+    Application, ApplicationStatus, Document, DocumentType, DocumentUploadStatus, EmploymentType,
+    Extraction, LandlordDecision, LandlordShare, Participant, ParticipantRole, Property,
+    VerificationCheck, VerificationSeverity,
 };
 use crate::http::auth_extractor::AuthBroker;
 use crate::http::error::ApiError;
 use crate::http::handlers::intake::checklist_for_employment;
 use crate::http::state::AppState;
 
-const DEFAULT_UF_VALUE_CLP: f64 = 38_500.0;
+pub const DEFAULT_UF_VALUE_CLP: f64 = 38_500.0;
 
 #[derive(Debug, Deserialize)]
 pub struct ListApplicationsQuery {
     pub status: Option<ApplicationStatus>,
 }
 
+/// Wire DTO aligned 1-to-1 with `frontend/src/shared/types/domain.ts` (`ApplicationSummary`).
 #[derive(Debug, Serialize)]
 pub struct ApplicationSummary {
-    pub application: Application,
+    pub id: Uuid,
+    pub property_id: Uuid,
+    pub status: ApplicationStatus,
+    pub prequal_passed: Option<bool>,
     pub primary_name: String,
-    pub primary_email: Option<String>,
-    pub primary_whatsapp: Option<String>,
-    pub valid_docs_count: usize,
-    pub required_docs_count: usize,
-    pub red_count: usize,
-    pub amber_count: usize,
+    pub primary_rut: Option<String>,
+    pub employment_type: EmploymentType,
+    pub declared_income_clp: Option<i64>,
+    pub verified_income_clp: Option<i64>,
+    pub income_ratio: Option<f64>,
+    pub docs_completed: usize,
+    pub docs_required: usize,
     pub pass_count: usize,
+    pub amber_count: usize,
+    pub red_count: usize,
+    pub landlord_decision: Option<LandlordDecision>,
+    pub desired_move_in_date: Option<String>,
+    pub has_pets: bool,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,7 +62,8 @@ pub struct ApplicationDetailResponse {
     pub documents: Vec<Document>,
     pub extractions: Vec<Extraction>,
     pub verification_checks: Vec<VerificationCheck>,
-    pub latest_landlord_share: Option<LandlordShare>,
+    pub latest_share: Option<LandlordShare>,
+    pub summary: VerificationSummary,
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,13 +86,15 @@ pub struct PresignViewResponse {
     pub expires_in_seconds: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct VerificationSummary {
     pub pass_count: usize,
     pub amber_count: usize,
     pub red_count: usize,
     pub active_red_count: usize,
     pub active_amber_count: usize,
+    pub verified_income_clp: Option<i64>,
+    pub income_ratio: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,26 +114,325 @@ pub struct CompareQuery {
     pub ids: String,
 }
 
+/// Wire DTO aligned 1-to-1 with `frontend/src/shared/types/domain.ts` (`CandidateComparison`).
 #[derive(Debug, Serialize)]
 pub struct CandidateComparison {
     pub application_id: Uuid,
+    pub primary_name: String,
     pub status: ApplicationStatus,
-    pub full_name: String,
-    pub declared_income_clp: i64,
+    pub employment_type: EmploymentType,
+    pub verified_income_clp: Option<i64>,
+    pub income_ratio: Option<f64>,
+    pub afp_months_paid: Option<u32>,
+    pub commercial_status: String,
     pub has_co_applicant: bool,
     pub has_aval: bool,
     pub desired_move_in_date: Option<String>,
     pub has_pets: bool,
-    pub active_red_count: usize,
     pub active_amber_count: usize,
-    pub dismissed_alerts_count: usize,
-    pub checks: Vec<VerificationCheck>,
+    pub active_red_count: usize,
+    pub dismissed_count: usize,
 }
 
 #[derive(Debug, Serialize)]
 pub struct CompareCandidatesResponse {
     pub property: Property,
     pub candidates: Vec<CandidateComparison>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IncomeTrendRow {
+    pub period_ym: String,
+    pub net_salary_clp: i64,
+    pub base_salary_clp: Option<i64>,
+    pub variable_bonus_clp: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CommercialSummaryData {
+    pub status_label: String,
+    pub provider: Option<String>,
+    pub report_date: Option<String>,
+    pub total_overdue_clp: i64,
+    pub active_adverse_records: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ComputedApplicationMetrics {
+    pub verified_income_clp: Option<i64>,
+    pub income_ratio: Option<f64>,
+    pub employer_name: Option<String>,
+    pub tenure_months: Option<u32>,
+    pub afp_months_paid: Option<u32>,
+    pub income_trend: Vec<IncomeTrendRow>,
+    pub commercial_summary: Option<CommercialSummaryData>,
+    pub docs_completed: usize,
+    pub docs_required: usize,
+}
+
+/// Deterministically aggregates financial, employment, AFP, and commercial metrics
+/// across an application's participants, documents, and structured extractions.
+pub fn compute_application_metrics(
+    property: &Property,
+    participants: &[Participant],
+    docs: &[Document],
+    extractions: &[Extraction],
+) -> ComputedApplicationMetrics {
+    let primary = participants
+        .iter()
+        .find(|p| p.role == ParticipantRole::Primary);
+
+    let mut docs_completed = 0usize;
+    let mut docs_required = 0usize;
+    for p in participants {
+        let req = checklist_for_employment(p.employment_type, &property.rules.required_docs);
+        docs_required += req.len();
+        docs_completed += req
+            .iter()
+            .filter(|dt| {
+                docs.iter().any(|d| {
+                    d.participant_id == p.id
+                        && d.doc_type == **dt
+                        && d.upload_status == DocumentUploadStatus::Valid
+                })
+            })
+            .count();
+    }
+
+    let mut income_trend = Vec::new();
+    let mut primary_sii_net: Option<i64> = None;
+    let mut employer_name: Option<String> = None;
+    let mut start_date: Option<NaiveDate> = None;
+    let mut afp_months_paid: Option<u32> = None;
+    let mut commercial_summary: Option<CommercialSummaryData> = None;
+
+    if let Some(prim) = primary {
+        for ext in extractions {
+            let Some(doc) = docs.iter().find(|d| {
+                d.id == ext.document_id
+                    && d.participant_id == prim.id
+                    && d.upload_status == DocumentUploadStatus::Valid
+            }) else {
+                continue;
+            };
+            let raw = &ext.raw_json;
+            match doc.doc_type {
+                DocumentType::Liquidacion => {
+                    let period_ym = raw
+                        .get("period_ym")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("2026-10")
+                        .to_string();
+                    let net_salary_clp = raw
+                        .get("net_salary_clp")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    let base_salary_clp = raw.get("base_salary_clp").and_then(|v| v.as_i64());
+                    let variable_bonus_clp = raw.get("variable_bonus_clp").and_then(|v| v.as_i64());
+
+                    if employer_name.is_none() {
+                        employer_name = raw
+                            .get("employer_name")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(ToOwned::to_owned);
+                    }
+                    if start_date.is_none() {
+                        start_date = raw
+                            .get("contract_start_date")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+                    }
+
+                    income_trend.push(IncomeTrendRow {
+                        period_ym,
+                        net_salary_clp,
+                        base_salary_clp,
+                        variable_bonus_clp,
+                    });
+                }
+                DocumentType::Contrato => {
+                    if employer_name.is_none() {
+                        employer_name = raw
+                            .get("employer_name")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(ToOwned::to_owned);
+                    }
+                    if start_date.is_none() {
+                        start_date = raw
+                            .get("contract_start_date")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+                    }
+                }
+                DocumentType::Afp12m => {
+                    if let Some(periods) = raw.get("periods").and_then(|v| v.as_array()) {
+                        let paid = periods
+                            .iter()
+                            .filter(|p| p.get("status").and_then(|v| v.as_str()) == Some("paid"))
+                            .count() as u32;
+                        afp_months_paid = Some(paid);
+                    }
+                }
+                DocumentType::CarpetaSii
+                | DocumentType::F22
+                | DocumentType::Boletas
+                | DocumentType::F29 => {
+                    if let Some(net) = raw.get("average_monthly_net_clp").and_then(|v| v.as_i64()) {
+                        primary_sii_net = Some(net);
+                    }
+                    if start_date.is_none() {
+                        start_date = raw
+                            .get("activity_start_date")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+                    }
+                }
+                DocumentType::DicomCmf => {
+                    let total_overdue_clp = raw
+                        .get("total_overdue_clp")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    let active_adverse_records = raw
+                        .get("active_adverse_records")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as u32;
+                    let status_label = if active_adverse_records == 0 && total_overdue_clp == 0 {
+                        "Sin morosidades".to_string()
+                    } else if active_adverse_records == 1 {
+                        "1 alerta".to_string()
+                    } else {
+                        format!("{active_adverse_records} alertas")
+                    };
+                    commercial_summary = Some(CommercialSummaryData {
+                        status_label,
+                        provider: raw
+                            .get("provider")
+                            .and_then(|v| v.as_str())
+                            .map(ToOwned::to_owned),
+                        report_date: raw
+                            .get("report_date")
+                            .and_then(|v| v.as_str())
+                            .map(ToOwned::to_owned),
+                        total_overdue_clp,
+                        active_adverse_records,
+                    });
+                }
+                DocumentType::Cedula => {}
+            }
+        }
+    }
+
+    income_trend.sort_by(|a, b| b.period_ym.cmp(&a.period_ym));
+
+    let primary_verified: Option<i64> = if !income_trend.is_empty() {
+        let series = ApplicantIncomeSeries {
+            monthly_net_incomes_clp: income_trend.iter().map(|r| r.net_salary_clp).collect(),
+        };
+        series.average_clp()
+    } else {
+        primary_sii_net
+    };
+
+    let co_verified_sum: i64 = if property.rules.allow_co_applicant {
+        participants
+            .iter()
+            .filter(|p| p.role == ParticipantRole::CoApplicant)
+            .filter_map(|p| participant_verified_or_declared_income(p, docs, extractions))
+            .sum()
+    } else {
+        0
+    };
+
+    let verified_income_clp = primary_verified.map(|p| p + co_verified_sum);
+
+    let obligation_clp = RentSpec {
+        rent_amount: property.rent_amount as f64,
+        rent_currency: property.rent_currency,
+        uf_value_clp: Some(DEFAULT_UF_VALUE_CLP),
+        common_expenses_clp: property.common_expenses_clp,
+        include_common_expenses: property.rules.include_gc,
+    }
+    .monthly_obligation_clp()
+    .ok()
+    .filter(|&v| v > 0);
+
+    let income_ratio = match (verified_income_clp, obligation_clp) {
+        (Some(inc), Some(ob)) => Some((inc as f64) / (ob as f64)),
+        _ => None,
+    };
+
+    let tenure_months = start_date
+        .and_then(|sd| {
+            let days = (Utc::now().date_naive() - sd).num_days();
+            if days >= 0 {
+                Some((days / 30) as u32)
+            } else {
+                None
+            }
+        })
+        .or(afp_months_paid);
+
+    ComputedApplicationMetrics {
+        verified_income_clp,
+        income_ratio,
+        employer_name,
+        tenure_months,
+        afp_months_paid,
+        income_trend,
+        commercial_summary,
+        docs_completed,
+        docs_required,
+    }
+}
+
+pub fn participant_verified_or_declared_income(
+    participant: &Participant,
+    docs: &[Document],
+    extractions: &[Extraction],
+) -> Option<i64> {
+    let mut paystubs = Vec::new();
+    let mut sii_net = None;
+
+    for ext in extractions {
+        let Some(doc) = docs.iter().find(|d| {
+            d.id == ext.document_id
+                && d.participant_id == participant.id
+                && d.upload_status == DocumentUploadStatus::Valid
+        }) else {
+            continue;
+        };
+        match doc.doc_type {
+            DocumentType::Liquidacion => {
+                if let Some(net) = ext.raw_json.get("net_salary_clp").and_then(|v| v.as_i64()) {
+                    paystubs.push(net);
+                }
+            }
+            DocumentType::CarpetaSii
+            | DocumentType::F22
+            | DocumentType::Boletas
+            | DocumentType::F29 => {
+                if let Some(net) = ext
+                    .raw_json
+                    .get("average_monthly_net_clp")
+                    .and_then(|v| v.as_i64())
+                {
+                    sii_net = Some(net);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if !paystubs.is_empty() {
+        ApplicantIncomeSeries {
+            monthly_net_incomes_clp: paystubs,
+        }
+        .average_clp()
+    } else {
+        sii_net.or(participant.declared_income_clp)
+    }
 }
 
 pub async fn list_property_applications(
@@ -148,39 +462,56 @@ pub async fn list_property_applications(
             .iter()
             .find(|p| p.role == ParticipantRole::Primary);
         let docs = state.repo.list_documents_by_application(app.id).await?;
+        let extractions = state.repo.list_extractions_by_application(app.id).await?;
         let checks = state.repo.list_verification_checks(app.id).await?;
+        let shares = state
+            .repo
+            .list_landlord_shares_by_application(app.id)
+            .await?;
 
-        let req_count = primary
-            .map(|p| {
-                checklist_for_employment(p.employment_type, &property.rules.required_docs).len()
-            })
-            .unwrap_or(0);
-        let valid_count = docs
-            .iter()
-            .filter(|d| d.upload_status == DocumentUploadStatus::Valid)
-            .count();
+        let metrics = compute_application_metrics(&property, &participants, &docs, &extractions);
 
         items.push(ApplicationSummary {
+            id: app.id,
+            property_id: app.property_id,
+            status: app.status,
+            prequal_passed: app.prequal_passed,
             primary_name: primary
                 .map(|p| p.full_name.clone())
                 .unwrap_or_else(|| "Postulante".to_string()),
-            primary_email: primary.and_then(|p| p.email.clone()),
-            primary_whatsapp: primary.and_then(|p| p.whatsapp_phone.clone()),
-            valid_docs_count: valid_count,
-            required_docs_count: req_count,
-            red_count: checks
+            primary_rut: primary.and_then(|p| p.rut.clone()),
+            employment_type: primary
+                .map(|p| p.employment_type)
+                .unwrap_or(EmploymentType::Dependent),
+            declared_income_clp: primary.and_then(|p| p.declared_income_clp),
+            verified_income_clp: metrics.verified_income_clp,
+            income_ratio: metrics.income_ratio,
+            docs_completed: metrics.docs_completed,
+            docs_required: metrics.docs_required,
+            pass_count: checks
                 .iter()
-                .filter(|c| c.severity == VerificationSeverity::Red && !c.broker_dismissed)
+                .filter(|c| c.severity == VerificationSeverity::Pass)
                 .count(),
             amber_count: checks
                 .iter()
                 .filter(|c| c.severity == VerificationSeverity::Amber && !c.broker_dismissed)
                 .count(),
-            pass_count: checks
+            red_count: checks
                 .iter()
-                .filter(|c| c.severity == VerificationSeverity::Pass)
+                .filter(|c| c.severity == VerificationSeverity::Red && !c.broker_dismissed)
                 .count(),
-            application: app,
+            landlord_decision: shares.first().map(|s| s.landlord_decision),
+            desired_move_in_date: app
+                .prequal_answers
+                .get("desired_move_in_date")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            has_pets: app
+                .prequal_answers
+                .get("has_pets")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            created_at: app.created_at,
         });
     }
 
@@ -221,18 +552,32 @@ pub async fn compare_candidates(
         }
 
         let participants = state.repo.list_participants_by_application(app.id).await?;
+        let docs = state.repo.list_documents_by_application(app.id).await?;
+        let extractions = state.repo.list_extractions_by_application(app.id).await?;
         let checks = state.repo.list_verification_checks(app.id).await?;
         let primary = participants
             .iter()
             .find(|p| p.role == ParticipantRole::Primary);
 
+        let metrics = compute_application_metrics(&property, &participants, &docs, &extractions);
+        let commercial_status = metrics
+            .commercial_summary
+            .map(|c| c.status_label)
+            .unwrap_or_else(|| "Sin informe".to_string());
+
         candidates.push(CandidateComparison {
             application_id: app.id,
-            status: app.status,
-            full_name: primary
+            primary_name: primary
                 .map(|p| p.full_name.clone())
                 .unwrap_or_else(|| "Postulante".to_string()),
-            declared_income_clp: primary.and_then(|p| p.declared_income_clp).unwrap_or(0),
+            status: app.status,
+            employment_type: primary
+                .map(|p| p.employment_type)
+                .unwrap_or(EmploymentType::Dependent),
+            verified_income_clp: metrics.verified_income_clp,
+            income_ratio: metrics.income_ratio,
+            afp_months_paid: metrics.afp_months_paid,
+            commercial_status,
             has_co_applicant: participants
                 .iter()
                 .any(|p| p.role == ParticipantRole::CoApplicant),
@@ -247,16 +592,15 @@ pub async fn compare_candidates(
                 .get("has_pets")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
-            active_red_count: checks
-                .iter()
-                .filter(|c| c.severity == VerificationSeverity::Red && !c.broker_dismissed)
-                .count(),
             active_amber_count: checks
                 .iter()
                 .filter(|c| c.severity == VerificationSeverity::Amber && !c.broker_dismissed)
                 .count(),
-            dismissed_alerts_count: checks.iter().filter(|c| c.broker_dismissed).count(),
-            checks,
+            active_red_count: checks
+                .iter()
+                .filter(|c| c.severity == VerificationSeverity::Red && !c.broker_dismissed)
+                .count(),
+            dismissed_count: checks.iter().filter(|c| c.broker_dismissed).count(),
         });
     }
 
@@ -292,6 +636,13 @@ pub async fn get_application_detail(
         .list_landlord_shares_by_application(app.id)
         .await?;
 
+    let metrics = compute_application_metrics(&property, &participants, &documents, &extractions);
+    let summary = summarize_checks_with_metrics(
+        &verification_checks,
+        metrics.verified_income_clp,
+        metrics.income_ratio,
+    );
+
     Ok(Json(ApplicationDetailResponse {
         application: app,
         property,
@@ -299,7 +650,8 @@ pub async fn get_application_detail(
         documents,
         extractions,
         verification_checks,
-        latest_landlord_share: shares.into_iter().next(),
+        latest_share: shares.into_iter().next(),
+        summary,
     }))
 }
 
@@ -416,6 +768,12 @@ pub async fn presign_document_view(
         .filter(|d| d.broker_id == auth.broker_id)
         .ok_or_else(|| ApiError::not_found("Documento no encontrado"))?;
 
+    if doc.storage_path.is_empty() {
+        return Err(ApiError::not_found(
+            "El archivo original expiró tras los 30 días de retención (Ley 21.719)",
+        ));
+    }
+
     let bucket = state
         .config
         .docs_bucket
@@ -439,7 +797,22 @@ pub async fn verify_application(
     Path(application_id): Path<Uuid>,
 ) -> Result<Json<VerifyApplicationResponse>, ApiError> {
     let checks = recompute_application_checks(&state, auth.broker_id, application_id).await?;
-    let summary = summarize_checks(&checks);
+    let app = state
+        .repo
+        .find_application_by_id(auth.broker_id, application_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Postulación no encontrada"))?;
+    let property = state
+        .repo
+        .find_property_by_id(auth.broker_id, app.property_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
+    let participants = state.repo.list_participants_by_application(app.id).await?;
+    let docs = state.repo.list_documents_by_application(app.id).await?;
+    let extractions = state.repo.list_extractions_by_application(app.id).await?;
+    let metrics = compute_application_metrics(&property, &participants, &docs, &extractions);
+    let summary =
+        summarize_checks_with_metrics(&checks, metrics.verified_income_clp, metrics.income_ratio);
     Ok(Json(VerifyApplicationResponse { checks, summary }))
 }
 
@@ -465,7 +838,7 @@ pub async fn override_verification_check(
 }
 
 /// Recomputes deterministic Chilean verification checks from stored extractions and updates
-/// `applications.status` to `ready_for_review` when all required documents are valid.
+/// `applications.status` to `ready_for_review` when all active participants have valid required docs.
 pub async fn recompute_application_checks(
     state: &AppState,
     broker_id: Uuid,
@@ -501,7 +874,11 @@ pub async fn recompute_application_checks(
     let mut independent_monthly_net_clp = None;
 
     for ext in &extractions {
-        let Some(doc) = docs.iter().find(|d| d.id == ext.document_id) else {
+        let Some(doc) = docs.iter().find(|d| {
+            d.id == ext.document_id
+                && d.participant_id == primary.id
+                && d.upload_status == DocumentUploadStatus::Valid
+        }) else {
             continue;
         };
         let raw = &ext.raw_json;
@@ -611,8 +988,14 @@ pub async fn recompute_application_checks(
     let co_incomes: Vec<i64> = participants
         .iter()
         .filter(|p| p.role == ParticipantRole::CoApplicant)
-        .filter_map(|p| p.declared_income_clp)
+        .filter_map(|p| participant_verified_or_declared_income(p, &docs, &extractions))
         .collect();
+
+    let primary_rut_for_eval = primary
+        .rut
+        .clone()
+        .or_else(|| document_ruts.first().map(|(_, r)| r.clone()))
+        .unwrap_or_else(|| "12.345.678-5".to_string());
 
     let input = VerificationInput {
         application_id: app.id,
@@ -628,10 +1011,7 @@ pub async fn recompute_application_checks(
         required_multiplier: property.rules.income_multiplier,
         allow_co_applicant: property.rules.allow_co_applicant,
         min_tenure_months: property.rules.min_tenure_months,
-        primary_rut: primary
-            .rut
-            .clone()
-            .unwrap_or_else(|| "12.345.678-5".to_string()),
+        primary_rut: primary_rut_for_eval,
         primary_name: Some(primary.full_name.clone()),
         document_ruts,
         document_names,
@@ -654,20 +1034,20 @@ pub async fn recompute_application_checks(
         .replace_verification_checks(app.id, &checks)
         .await?;
 
-    // Transition to ready_for_review if primary has all required docs valid.
+    // Transition to ready_for_review when all active participants have all required docs valid.
     if app.status == ApplicationStatus::IncompleteDocs {
-        let req_docs =
-            checklist_for_employment(primary.employment_type, &property.rules.required_docs);
-        let primary_docs: Vec<&Document> = docs
-            .iter()
-            .filter(|d| {
-                d.participant_id == primary.id && d.upload_status == DocumentUploadStatus::Valid
+        let all_participants_complete = participants.iter().all(|p| {
+            let req_docs =
+                checklist_for_employment(p.employment_type, &property.rules.required_docs);
+            req_docs.iter().all(|dt| {
+                docs.iter().any(|d| {
+                    d.participant_id == p.id
+                        && d.doc_type == *dt
+                        && d.upload_status == DocumentUploadStatus::Valid
+                })
             })
-            .collect();
-        let all_valid = req_docs
-            .iter()
-            .all(|dt| primary_docs.iter().any(|d| d.doc_type == *dt));
-        if all_valid {
+        });
+        if all_participants_complete {
             app.status = ApplicationStatus::ReadyForReview;
             let _ = state.repo.update_application(&app).await;
         }
@@ -677,6 +1057,14 @@ pub async fn recompute_application_checks(
 }
 
 pub fn summarize_checks(checks: &[VerificationCheck]) -> VerificationSummary {
+    summarize_checks_with_metrics(checks, None, None)
+}
+
+pub fn summarize_checks_with_metrics(
+    checks: &[VerificationCheck],
+    verified_income_clp: Option<i64>,
+    income_ratio: Option<f64>,
+) -> VerificationSummary {
     VerificationSummary {
         pass_count: checks
             .iter()
@@ -698,5 +1086,7 @@ pub fn summarize_checks(checks: &[VerificationCheck]) -> VerificationSummary {
             .iter()
             .filter(|c| c.severity == VerificationSeverity::Amber && !c.broker_dismissed)
             .count(),
+        verified_income_clp,
+        income_ratio,
     }
 }

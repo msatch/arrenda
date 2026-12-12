@@ -33,7 +33,7 @@ import {
 } from '../../api/properties';
 import type { ApplicationStatus, ApplicationSummary } from '../../shared/types/domain';
 import { formatClp, formatUf } from '../../shared/utils/chile';
-import { copyTextToClipboard } from './whatsapp';
+import { buildPublicPropertyUrl, copyTextToClipboard } from './whatsapp';
 
 type PipelineTab =
   | 'all'
@@ -42,6 +42,18 @@ type PipelineTab =
   | 'ready_for_review'
   | 'sent_to_landlord'
   | 'closed';
+
+const STATUS_COLORS: Record<
+  ApplicationStatus,
+  'default' | 'warning' | 'success' | 'info' | 'error'
+> = {
+  prequalifying: 'default',
+  incomplete_docs: 'warning',
+  ready_for_review: 'success',
+  sent_to_landlord: 'info',
+  approved: 'success',
+  rejected: 'error',
+};
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   prequalifying: 'Pre-calificando',
@@ -161,6 +173,16 @@ export function PropertyDetailPage() {
 
         <Stack direction="row" spacing={1} flexWrap="wrap">
           <Button
+            variant="outlined"
+            startIcon={<ContentCopyOutlinedIcon />}
+            onClick={async () => {
+              await copyTextToClipboard(buildPublicPropertyUrl(property.slug));
+              setSnackbarMessage('Enlace público copiado al portapapeles.');
+            }}
+          >
+            Copiar enlace público
+          </Button>
+          <Button
             variant="contained"
             startIcon={<CompareArrowsIcon />}
             disabled={selectedIds.length < 2}
@@ -239,8 +261,8 @@ export function PropertyDetailPage() {
                         </Typography>
                         <Chip
                           label={STATUS_LABELS[app.status]}
+                          color={STATUS_COLORS[app.status]}
                           size="small"
-                          variant="outlined"
                         />
                         {app.prequal_passed === false ? (
                           <Chip

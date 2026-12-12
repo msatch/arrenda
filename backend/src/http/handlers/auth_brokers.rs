@@ -1,5 +1,6 @@
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Redirect;
 use axum::Json;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -210,7 +211,7 @@ pub async fn logo_upload(
         .presign_upload_url(&bucket, &key, &req.mime_type, expires_in)
         .await?;
     let logo_url = format!(
-        "{}/branding/{}/logo.{ext}",
+        "{}/api/v1/public/branding/{}/logo.{ext}",
         state.config.public_base_url(),
         auth.broker_id
     );
@@ -220,4 +221,26 @@ pub async fn logo_upload(
         logo_url,
         expires_in_seconds: expires_in,
     }))
+}
+
+pub async fn get_public_broker_logo(
+    State(state): State<AppState>,
+    Path((broker_id, filename)): Path<(Uuid, String)>,
+) -> Result<Redirect, ApiError> {
+    if !matches!(filename.as_str(), "logo.png" | "logo.jpg" | "logo.webp") {
+        return Err(ApiError::not_found("Logo no encontrado"));
+    }
+
+    let bucket = state
+        .config
+        .fichas_bucket
+        .clone()
+        .unwrap_or_else(|| format!("arrenda-{}-fichas", state.config.stage));
+    let key = format!("{broker_id}/branding/{filename}");
+    let signed_url = state
+        .storage
+        .presign_download_url(&bucket, &key, 600)
+        .await?;
+
+    Ok(Redirect::temporary(&signed_url))
 }

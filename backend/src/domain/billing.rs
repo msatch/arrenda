@@ -11,9 +11,13 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanOffer {
     pub plan_tier: PlanTier,
+    #[serde(rename = "name", alias = "display_name")]
     pub display_name: &'static str,
+    #[serde(rename = "price_clp", alias = "amount_clp")]
     pub amount_clp: i64,
+    #[serde(rename = "credits", alias = "credits_granted")]
     pub credits_granted: i32,
+    #[serde(rename = "billing_period", alias = "billing_cycle")]
     pub billing_cycle: &'static str,
     pub description: &'static str,
 }
@@ -26,7 +30,7 @@ pub fn pricing_catalog() -> Vec<PlanOffer> {
             display_name: "Prueba Gratis",
             amount_clp: 0,
             credits_granted: 3,
-            billing_cycle: "unico",
+            billing_cycle: "Sin tarjeta",
             description: "3 evaluaciones completas sin tarjeta para probar en tu próximo arriendo.",
         },
         PlanOffer {
@@ -52,7 +56,7 @@ pub fn pricing_catalog() -> Vec<PlanOffer> {
             display_name: "Pack Prepago",
             amount_clp: 19_900,
             credits_granted: 5,
-            billing_cycle: "prepago",
+            billing_cycle: "pago único (6 meses)",
             description:
                 "5 evaluaciones válidas por 6 meses para corredores con menor volumen mensual.",
         },
@@ -112,6 +116,13 @@ mod tests {
         );
         assert_eq!(plan_offer(PlanTier::Pro).unwrap().credits_granted, 50);
         assert_eq!(plan_offer(PlanTier::Prepago).unwrap().credits_granted, 5);
+
+        let serialized =
+            serde_json::to_value(plan_offer(PlanTier::Independiente).unwrap()).unwrap();
+        assert_eq!(serialized["name"], "Plan Independiente");
+        assert_eq!(serialized["price_clp"], 34_900);
+        assert_eq!(serialized["credits"], 15);
+        assert_eq!(serialized["billing_period"], "mensual");
     }
 
     #[test]

@@ -78,6 +78,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Public Token-Gated Routes (Modules 1, 2, 5)
         .route(
+            "/public/branding/:broker_id/:filename",
+            get(auth_brokers::get_public_broker_logo),
+        )
+        .route(
             "/public/properties/:slug",
             get(properties::get_public_property),
         )

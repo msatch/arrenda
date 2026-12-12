@@ -39,6 +39,16 @@ import {
 
 type StatusFilter = 'all' | PropertyStatus;
 
+const STATUS_COLORS: Record<
+  PropertyStatus,
+  'success' | 'warning' | 'info' | 'default'
+> = {
+  active: 'success',
+  paused: 'warning',
+  rented: 'info',
+  archived: 'default',
+};
+
 const STATUS_LABELS: Record<PropertyStatus, string> = {
   active: 'Activa',
   paused: 'Pausada',
@@ -227,8 +237,8 @@ export function DashboardPage() {
                     </Typography>
                     <Chip
                       label={STATUS_LABELS[property.status]}
+                      color={STATUS_COLORS[property.status]}
                       size="small"
-                      variant="outlined"
                     />
                   </Stack>
                   <Typography

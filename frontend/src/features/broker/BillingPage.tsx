@@ -128,7 +128,15 @@ export function BillingPage() {
         </Typography>
       </Box>
 
-      <Paper variant="outlined" sx={{ p: 3 }}>
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 3,
+          bgcolor: '#0F172A',
+          color: '#FFFFFF',
+          borderColor: '#0F172A',
+        }}
+      >
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           spacing={2}
@@ -136,17 +144,17 @@ export function BillingPage() {
           alignItems={{ xs: 'flex-start', sm: 'center' }}
         >
           <Box>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.72)' }}>
               Plan actual
             </Typography>
-            <Typography variant="h6">
+            <Typography variant="h6" sx={{ color: '#FFFFFF', fontWeight: 700 }}>
               {PLAN_LABELS[data.plan_tier] ?? data.plan_tier}
             </Typography>
           </Box>
           <Chip
             label={`${data.credits_remaining} evaluaciones disponibles`}
-            color={data.credits_remaining > 0 ? 'default' : 'warning'}
-            variant="outlined"
+            color={data.credits_remaining > 0 ? 'success' : 'warning'}
+            sx={{ fontWeight: 700 }}
           />
         </Stack>
       </Paper>

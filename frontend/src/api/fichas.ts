@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 import { applicationDetailQueryKey } from './applications';
+import type { FichaPayload } from '../features/landlord/api';
 import type { CreateFichaRequest, CreateFichaResponse } from '../shared/types/domain';
 
 export function createFicha(
@@ -16,6 +17,12 @@ export function createFicha(
   );
 }
 
+export function previewFicha(applicationId: string): Promise<FichaPayload> {
+  return apiRequest<FichaPayload>(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/fichas/preview`,
+  );
+}
+
 export function useCreateFichaMutation(applicationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -25,5 +32,11 @@ export function useCreateFichaMutation(applicationId: string) {
         queryKey: applicationDetailQueryKey(applicationId),
       });
     },
+  });
+}
+
+export function usePreviewFichaMutation(applicationId: string) {
+  return useMutation({
+    mutationFn: () => previewFicha(applicationId),
   });
 }

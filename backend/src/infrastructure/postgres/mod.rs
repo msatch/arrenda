@@ -297,7 +297,14 @@ impl ArrendaRepository for PostgresRepository {
         credits_to_add: i32,
     ) -> Result<Broker, DomainError> {
         let row = sqlx::query(
-            "UPDATE brokers SET plan_tier = $2, credits_remaining = credits_remaining + $3 WHERE id = $1 RETURNING *",
+            "UPDATE brokers
+             SET plan_tier = CASE
+                 WHEN $2 = 'prepago' AND plan_tier IN ('independiente', 'pro') THEN plan_tier
+                 ELSE $2
+             END,
+             credits_remaining = credits_remaining + $3
+             WHERE id = $1
+             RETURNING *",
         )
         .bind(broker_id)
         .bind(enum_to_str(&plan_tier))

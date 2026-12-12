@@ -174,13 +174,13 @@ export function BrokerProfilePage() {
                 {logoUploadMutation.isPending ? 'Subiendo logo...' : 'Subir logo'}
                 <input
                   type="file"
-                  accept="image/png,image/jpeg"
+                  accept="image/png,image/jpeg,image/webp"
                   hidden
                   onChange={handleLogoChange}
                 />
               </Button>
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                PNG o JPG para personalizar tu Ficha del Postulante.
+                PNG, JPG o WebP para personalizar tu Ficha del Postulante.
               </Typography>
             </Box>
           </Stack>

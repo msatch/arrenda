@@ -73,10 +73,14 @@ async fn main() -> Result<(), lambda_http::Error> {
         Arc::new(LocalStubDocumentStorage::new())
     };
 
+    let docs_bucket_for_llm = config
+        .docs_bucket
+        .clone()
+        .unwrap_or_else(|| format!("arrenda-{}-applicant-docs", config.stage));
     let extractor: Arc<dyn DocumentExtractor> = match config.llm_api_key.as_deref() {
-        Some(key) if !key.trim().is_empty() && !key.trim().starts_with("CHANGE_ME") => {
-            Arc::new(LlmVisionExtractor::new(key))
-        }
+        Some(key) if !key.trim().is_empty() && !key.trim().starts_with("CHANGE_ME") => Arc::new(
+            LlmVisionExtractor::with_storage(key, docs_bucket_for_llm, Arc::clone(&storage)),
+        ),
         _ => Arc::new(MockDocumentExtractor::new()),
     };
 

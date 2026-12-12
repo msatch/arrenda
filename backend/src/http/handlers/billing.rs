@@ -93,10 +93,16 @@ pub async fn create_checkout(
     let offer = plan_offer(req.plan_tier)
         .ok_or_else(|| ApiError::validation("Plan seleccionado no disponible"))?;
     let checkout_id = Uuid::new_v4();
+    let plan_slug = serde_json::to_value(offer.plan_tier)
+        .ok()
+        .and_then(|v| v.as_str().map(ToOwned::to_owned))
+        .unwrap_or_else(|| "independiente".to_string());
     let checkout_url = format!(
-        "{}/checkout/{provider}/{checkout_id}?broker_id={}",
+        "{}/checkout/{provider}/{checkout_id}?broker_id={}&plan={plan_slug}&amount={}&credits={}",
         state.config.public_base_url(),
-        auth.broker_id
+        auth.broker_id,
+        offer.amount_clp,
+        offer.credits_granted
     );
 
     Ok((

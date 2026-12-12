@@ -1,18 +1,19 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::chile::rut::Rut;
 use crate::domain::entities::{
     Application, ApplicationStatus, AvalPolicy, Document, DocumentType, DocumentUploadStatus,
-    EmploymentType, Extraction, Participant, ParticipantRole, Property, PropertyStatus,
-    RentCurrency,
+    EmploymentType, Extraction, Participant, ParticipantRole, Property, PropertyRules,
+    PropertyStatus, RentCurrency,
 };
 use crate::domain::extraction::{DocumentExtractionInput, UploadSanityInput};
 use crate::http::error::ApiError;
+use crate::http::handlers::properties::PublicPropertyBroker;
 use crate::http::handlers::triage::recompute_application_checks;
 use crate::http::state::AppState;
 use crate::infrastructure::auth::generate_token;
@@ -39,6 +40,8 @@ pub struct PreQualifyRequest {
     pub partner_declared_income_clp: Option<i64>,
     #[serde(default)]
     pub has_aval: bool,
+    #[serde(default)]
+    pub consent_accepted: bool,
 }
 
 fn default_occupants() -> u32 {
@@ -52,6 +55,7 @@ pub struct PreQualifyResponse {
     pub prequal_passed: bool,
     pub resume_token: String,
     pub message: String,
+    pub soft_filter_reasons: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -66,18 +70,33 @@ pub struct ParticipantSummary {
 }
 
 #[derive(Debug, Serialize)]
+pub struct DelegateProgressSummary {
+    pub participant_id: Uuid,
+    pub full_name: String,
+    pub role: ParticipantRole,
+    pub employment_type: EmploymentType,
+    pub delegate_token: Option<String>,
+    pub completed_docs: usize,
+    pub required_docs: usize,
+}
+
+#[derive(Debug, Serialize)]
 pub struct ResumeApplicationResponse {
     pub application: Application,
     pub property: Property,
+    pub broker: PublicPropertyBroker,
     pub primary_participant: Participant,
-    pub participants_summary: Vec<ParticipantSummary>,
-    pub checklist: Vec<DocumentType>,
+    pub participants: Vec<Participant>,
     pub documents: Vec<Document>,
+    pub required_docs: Vec<DocumentType>,
+    pub checklist: Vec<DocumentType>,
+    pub delegate_summaries: Vec<DelegateProgressSummary>,
+    pub participants_summary: Vec<ParticipantSummary>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ConsentResponse {
-    pub consent_accepted_at: chrono::DateTime<Utc>,
+    pub consent_accepted_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,17 +111,27 @@ pub struct CreateDelegateRequest {
 #[derive(Debug, Serialize)]
 pub struct CreateDelegateResponse {
     pub participant: Participant,
+    pub delegate_token: String,
     pub delegate_url: String,
 }
 
 #[derive(Debug, Serialize)]
+pub struct DelegatePropertySummary {
+    pub title: String,
+    pub comuna: String,
+    pub rules: PropertyRules,
+}
+
+#[derive(Debug, Serialize)]
 pub struct DelegatePortalResponse {
-    pub property_title: String,
-    pub property_comuna: String,
-    pub consent_accepted: bool,
     pub participant: Participant,
-    pub checklist: Vec<DocumentType>,
+    pub property: DelegatePropertySummary,
+    pub broker: PublicPropertyBroker,
     pub documents: Vec<Document>,
+    pub required_docs: Vec<DocumentType>,
+    pub checklist: Vec<DocumentType>,
+    pub consent_accepted: bool,
+    pub consent_accepted_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -177,6 +206,21 @@ pub async fn submit_prequalification(
     let aval_ok = property.rules.aval_policy != AvalPolicy::AlwaysRequired || req.has_aval;
     let prequal_passed = pets_ok && income_ok && aval_ok;
 
+    let mut soft_filter_reasons = Vec::new();
+    if !pets_ok {
+        soft_filter_reasons.push("La propiedad no admite mascotas.".to_string());
+    }
+    if !income_ok {
+        soft_filter_reasons.push(format!(
+            "La renta declarada no alcanza el criterio mínimo de {:.1}x.",
+            property.rules.income_multiplier
+        ));
+    }
+    if !aval_ok {
+        soft_filter_reasons
+            .push("Esta propiedad requiere contar con aval / codeudor solidario.".to_string());
+    }
+
     let resume_token = generate_token(24);
     let now = Utc::now();
     let app_id = Uuid::new_v4();
@@ -204,7 +248,11 @@ pub async fn submit_prequalification(
         prequal_passed: Some(prequal_passed),
         prequal_answers,
         resume_token: resume_token.clone(),
-        consent_accepted_at: None,
+        consent_accepted_at: if req.consent_accepted {
+            Some(now)
+        } else {
+            None
+        },
         broker_notes: None,
         created_at: now,
     };
@@ -252,6 +300,7 @@ pub async fn submit_prequalification(
             prequal_passed,
             resume_token,
             message,
+            soft_filter_reasons,
         }),
     ))
 }
@@ -272,6 +321,12 @@ pub async fn get_resume_application(
         .await?
         .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
 
+    let broker = state
+        .repo
+        .find_broker_by_id(app.broker_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Corredor no encontrado"))?;
+
     let participants = state.repo.list_participants_by_application(app.id).await?;
     let primary = participants
         .iter()
@@ -284,6 +339,7 @@ pub async fn get_resume_application(
         checklist_for_employment(primary.employment_type, &property.rules.required_docs);
 
     let mut summaries = Vec::with_capacity(participants.len());
+    let mut delegate_summaries = Vec::new();
     for p in &participants {
         let docs = state.repo.list_documents_by_participant(p.id).await?;
         let req_docs = checklist_for_employment(p.employment_type, &property.rules.required_docs);
@@ -298,6 +354,19 @@ pub async fn get_resume_application(
             .delegate_token
             .as_ref()
             .map(|t| format!("{}/delegate/{t}", state.config.public_base_url()));
+
+        if p.role != ParticipantRole::Primary {
+            delegate_summaries.push(DelegateProgressSummary {
+                participant_id: p.id,
+                full_name: p.full_name.clone(),
+                role: p.role,
+                employment_type: p.employment_type,
+                delegate_token: p.delegate_token.clone(),
+                completed_docs: valid_count,
+                required_docs: req_docs.len(),
+            });
+        }
+
         summaries.push(ParticipantSummary {
             id: p.id,
             role: p.role,
@@ -312,10 +381,19 @@ pub async fn get_resume_application(
     Ok(Json(ResumeApplicationResponse {
         application: app,
         property,
+        broker: PublicPropertyBroker {
+            full_name: broker.full_name,
+            agency_name: broker.agency_name,
+            whatsapp_phone: broker.whatsapp_phone,
+            logo_url: broker.logo_url,
+        },
         primary_participant: primary,
-        participants_summary: summaries,
-        checklist,
+        participants,
         documents: primary_docs,
+        required_docs: checklist.clone(),
+        checklist,
+        delegate_summaries,
+        participants_summary: summaries,
     }))
 }
 
@@ -346,6 +424,11 @@ pub async fn add_delegate_participant(
     if req.role == ParticipantRole::Primary {
         return Err(ApiError::validation(
             "Solo se pueden agregar participantes con rol co_applicant o aval",
+        ));
+    }
+    if req.full_name.trim().is_empty() {
+        return Err(ApiError::validation(
+            "El nombre del co-postulante o aval es obligatorio",
         ));
     }
 
@@ -395,6 +478,7 @@ pub async fn add_delegate_participant(
         StatusCode::CREATED,
         Json(CreateDelegateResponse {
             participant: created,
+            delegate_token,
             delegate_url,
         }),
     ))
@@ -423,6 +507,12 @@ pub async fn get_delegate_portal(
         .await?
         .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
 
+    let broker = state
+        .repo
+        .find_broker_by_id(app.broker_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Corredor no encontrado"))?;
+
     let docs = state
         .repo
         .list_documents_by_participant(participant.id)
@@ -431,12 +521,23 @@ pub async fn get_delegate_portal(
         checklist_for_employment(participant.employment_type, &property.rules.required_docs);
 
     Ok(Json(DelegatePortalResponse {
-        property_title: property.title,
-        property_comuna: property.comuna,
-        consent_accepted: app.consent_accepted_at.is_some(),
         participant,
-        checklist,
+        property: DelegatePropertySummary {
+            title: property.title,
+            comuna: property.comuna,
+            rules: property.rules,
+        },
+        broker: PublicPropertyBroker {
+            full_name: broker.full_name,
+            agency_name: broker.agency_name,
+            whatsapp_phone: broker.whatsapp_phone,
+            logo_url: broker.logo_url,
+        },
         documents: docs,
+        required_docs: checklist.clone(),
+        checklist,
+        consent_accepted: false,
+        consent_accepted_at: None,
     }))
 }
 
@@ -518,6 +619,22 @@ pub async fn complete_document_upload(
     let (_broker_id, application_id, _participant_id) =
         resolve_upload_scope(&state, &req.token_type, &req.token, doc.participant_id).await?;
 
+    let job_pk = format!("JOB#{}", doc.id);
+    let job_ttl = (Utc::now() + Duration::days(7)).timestamp();
+    let _ = state
+        .sessions
+        .put_item(
+            &job_pk,
+            "STATUS",
+            &serde_json::json!({
+                "application_id": application_id,
+                "document_id": doc.id,
+                "status": "processing",
+            }),
+            Some(job_ttl),
+        )
+        .await;
+
     let sanity = state
         .extractor
         .classify_upload(&UploadSanityInput {
@@ -528,7 +645,7 @@ pub async fn complete_document_upload(
         })
         .await?;
 
-    let sanity_feedback = if !sanity.is_readable {
+    let mut sanity_feedback = if !sanity.is_readable {
         doc.upload_status = DocumentUploadStatus::RejectedUnreadable;
         doc.rejection_reason = sanity.rejection_reason.clone();
         sanity.rejection_reason
@@ -576,15 +693,145 @@ pub async fn complete_document_upload(
                 extracted_at: Utc::now(),
             };
             state.repo.create_extraction(&extraction_entity).await?;
+
+            if updated_doc.doc_type == DocumentType::Liquidacion && sanity_feedback.is_none() {
+                let participant_docs = state
+                    .repo
+                    .list_documents_by_participant(participant.id)
+                    .await?;
+                let all_extractions = state
+                    .repo
+                    .list_extractions_by_application(application_id)
+                    .await?;
+                let periods: Vec<String> = all_extractions
+                    .iter()
+                    .filter(|ext| {
+                        participant_docs.iter().any(|d| {
+                            d.id == ext.document_id
+                                && d.doc_type == DocumentType::Liquidacion
+                                && d.upload_status == DocumentUploadStatus::Valid
+                        })
+                    })
+                    .filter_map(|ext| {
+                        ext.raw_json
+                            .get("period_ym")
+                            .and_then(|v| v.as_str())
+                            .map(ToOwned::to_owned)
+                    })
+                    .collect();
+                sanity_feedback = detect_missing_paystub_months_feedback(&periods);
+            }
         }
 
+        let _ = state
+            .sessions
+            .put_item(
+                &job_pk,
+                "STATUS",
+                &serde_json::json!({
+                    "application_id": application_id,
+                    "document_id": updated_doc.id,
+                    "status": "completed",
+                }),
+                Some(job_ttl),
+            )
+            .await;
+
         let _ = recompute_application_checks(&state, updated_doc.broker_id, application_id).await;
+    } else {
+        let _ = state
+            .sessions
+            .put_item(
+                &job_pk,
+                "STATUS",
+                &serde_json::json!({
+                    "application_id": application_id,
+                    "document_id": updated_doc.id,
+                    "status": "failed",
+                    "reason": updated_doc.rejection_reason,
+                }),
+                Some(job_ttl),
+            )
+            .await;
     }
 
     Ok(Json(CompleteUploadResponse {
         document: updated_doc,
         sanity_feedback,
     }))
+}
+
+fn detect_missing_paystub_months_feedback(periods: &[String]) -> Option<String> {
+    let mut parsed: Vec<(i32, u32)> = periods
+        .iter()
+        .filter_map(|p| {
+            let mut parts = p.split('-');
+            let y = parts.next()?.parse::<i32>().ok()?;
+            let m = parts.next()?.parse::<u32>().ok()?;
+            if (1..=12).contains(&m) {
+                Some((y, m))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    parsed.sort_unstable();
+    parsed.dedup();
+
+    if parsed.len() < 2 {
+        return None;
+    }
+
+    let first = parsed[0];
+    let last = *parsed.last()?;
+    let start_idx = first.0 * 12 + (first.1 as i32 - 1);
+    let end_idx = last.0 * 12 + (last.1 as i32 - 1);
+
+    if end_idx - start_idx > 12 {
+        return None;
+    }
+
+    let mut missing = Vec::new();
+    for idx in start_idx..=end_idx {
+        let ym = (idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u32);
+        if !parsed.contains(&ym) {
+            missing.push(spanish_month_label(ym.0, ym.1));
+        }
+    }
+
+    if missing.is_empty() {
+        return None;
+    }
+
+    let present_labels: Vec<String> = parsed
+        .iter()
+        .map(|(y, m)| spanish_month_label(*y, *m))
+        .collect();
+    Some(format!(
+        "Detectamos liquidaciones de {}; falta {}.",
+        present_labels.join(" y "),
+        missing.join(", ")
+    ))
+}
+
+fn spanish_month_label(year: i32, month: u32) -> String {
+    let name = match month {
+        1 => "Enero",
+        2 => "Febrero",
+        3 => "Marzo",
+        4 => "Abril",
+        5 => "Mayo",
+        6 => "Junio",
+        7 => "Julio",
+        8 => "Agosto",
+        9 => "Septiembre",
+        10 => "Octubre",
+        11 => "Noviembre",
+        12 => "Diciembre",
+        _ => "Mes",
+    };
+    format!("{name} {year}")
 }
 
 async fn resolve_upload_scope(

@@ -46,12 +46,12 @@ const SAMPLE_BILLING: BillingSummary = {
   ],
 };
 
-function renderBillingRoute() {
+function renderBillingRoute(initialEntry = '/dashboard/planes') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createMemoryRouter(routes, {
-    initialEntries: ['/dashboard/planes'],
+    initialEntries: [initialEntry],
   });
 
   return render(
@@ -121,5 +121,17 @@ describe('BillingPage (Phase 6)', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
+  });
+
+  it('renders checkout confirmation summary route for Mercado Pago and Flow.cl', async () => {
+    renderBillingRoute(
+      '/checkout/flow/chk-flow-12345678?plan=independiente&amount=34900&credits=15',
+    );
+
+    expect(
+      await screen.findByText(/resumen de orden — flow\.cl/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Plan Independiente')).toBeInTheDocument();
+    expect(screen.getByText('$34.900 CLP')).toBeInTheDocument();
   });
 });

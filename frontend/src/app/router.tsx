@@ -5,6 +5,7 @@ import { PublicFlowLayout } from '../shared/components/PublicFlowLayout';
 import { AuthPage } from '../features/broker/AuthPage';
 import { BillingPage } from '../features/broker/BillingPage';
 import { BrokerProfilePage } from '../features/broker/BrokerProfilePage';
+import { CheckoutStatusPage } from '../features/broker/CheckoutStatusPage';
 import { DashboardPage } from '../features/broker/DashboardPage';
 import { CreatePropertyPage } from '../features/broker/CreatePropertyPage';
 import { PropertyDetailPage } from '../features/broker/PropertyDetailPage';
@@ -60,6 +61,7 @@ export const routes: RouteObject[] = [
       { path: '/delegate/:delegateToken', element: <DelegateUploadPage /> },
       { path: '/ficha/:shareToken', element: <FichaViewPage /> },
       { path: '/calculadora', element: <RentCalculatorPage /> },
+      { path: '/checkout/:provider/:checkoutId', element: <CheckoutStatusPage /> },
     ],
   },
   {

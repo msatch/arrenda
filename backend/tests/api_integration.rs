@@ -79,7 +79,7 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(health["status"], "ok");
 
-    // 2. Register Broker A & Broker B
+    // 2. Register Broker A & Broker B + verify private branding logo redirect
     let (status, reg_a) = send_json(
         &app,
         Method::POST,
@@ -96,6 +96,37 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let token_a = reg_a["access_token"].as_str().unwrap().to_string();
+    let broker_a_id = reg_a["broker"]["id"].as_str().unwrap().to_string();
+
+    let (status, logo_presign) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/brokers/me/logo-upload",
+        Some(&token_a),
+        Some(json!({ "mime_type": "image/png" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        logo_presign["logo_url"],
+        format!("https://app.arrenda.test/api/v1/public/branding/{broker_a_id}/logo.png")
+    );
+
+    let logo_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/v1/public/branding/{broker_a_id}/logo.png"))
+        .body(Body::empty())
+        .unwrap();
+    let logo_resp = app.clone().oneshot(logo_req).await.unwrap();
+    assert_eq!(logo_resp.status(), StatusCode::TEMPORARY_REDIRECT);
+
+    let traversal_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/v1/public/branding/{broker_a_id}/secret.pdf"))
+        .body(Body::empty())
+        .unwrap();
+    let traversal_resp = app.clone().oneshot(traversal_req).await.unwrap();
+    assert_eq!(traversal_resp.status(), StatusCode::NOT_FOUND);
 
     let (status, reg_b) = send_json(
         &app,
@@ -180,7 +211,7 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     assert_eq!(status, StatusCode::OK);
     assert!(consent["consent_accepted_at"].is_string());
 
-    // Add Aval delegate & verify strict isolation
+    // Add Aval delegate & verify frontend wire contract + strict isolation
     let (status, delegate) = send_json(
         &app,
         Method::POST,
@@ -194,10 +225,26 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
-    let delegate_token = delegate["participant"]["delegate_token"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let delegate_token = delegate["delegate_token"].as_str().unwrap().to_string();
+    assert_eq!(
+        delegate["participant"]["delegate_token"].as_str().unwrap(),
+        delegate_token
+    );
+
+    // Resume portal includes broker, participants, required_docs, and delegate_summaries
+    let (status, resumed) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/public/apply/{resume_token}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resumed["broker"]["full_name"], "Sofía Valdés");
+    assert_eq!(resumed["participants"].as_array().unwrap().len(), 2);
+    assert_eq!(resumed["required_docs"].as_array().unwrap().len(), 4);
+    assert_eq!(resumed["delegate_summaries"].as_array().unwrap().len(), 1);
 
     // Upload & complete primary documents (cedula, liquidacion, afp_12m, dicom_cmf)
     for doc_type in ["cedula", "liquidacion", "afp_12m", "dicom_cmf"] {
@@ -234,7 +281,7 @@ async fn full_v1_lifecycle_across_all_5_modules() {
         assert_eq!(completed["document"]["upload_status"], "valid");
     }
 
-    // Delegate portal sees zero primary documents
+    // Delegate portal exposes structured property & broker, and zero primary documents
     let (status, del_portal) = send_json(
         &app,
         Method::GET,
@@ -244,9 +291,11 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(del_portal["property"]["title"], "Depto 2D 2B Providencia");
+    assert_eq!(del_portal["broker"]["full_name"], "Sofía Valdés");
     assert_eq!(del_portal["documents"].as_array().unwrap().len(), 0);
 
-    // 5. Broker Verification & Triage (Modules 3 & 4)
+    // 5. Broker Verification, Triage Pipeline & Comparison (Modules 3 & 4)
     let (status, verify) = send_json(
         &app,
         Method::POST,
@@ -258,6 +307,38 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     assert_eq!(status, StatusCode::OK);
     let checks = verify["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 7);
+    assert_eq!(verify["summary"]["verified_income_clp"], 2100000);
+
+    let (status, pipeline) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/properties/{prop_id}/applications"),
+        Some(&token_a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let first_app = &pipeline["items"][0];
+    assert_eq!(first_app["id"], app_id);
+    assert_eq!(first_app["primary_name"], "Camila Rojas");
+    assert_eq!(first_app["docs_completed"], 4);
+    assert_eq!(first_app["verified_income_clp"], 2100000);
+
+    let (status, compared) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/properties/{prop_id}/compare?ids={app_id}"),
+        Some(&token_a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(compared["candidates"][0]["primary_name"], "Camila Rojas");
+    assert_eq!(compared["candidates"][0]["afp_months_paid"], 12);
+    assert_eq!(
+        compared["candidates"][0]["commercial_status"],
+        "Sin morosidades"
+    );
 
     // 6. Generate PIN-protected Ficha & Landlord Approval (Module 5)
     let (status, ficha_created) = send_json(
@@ -291,7 +372,18 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     assert_eq!(locked["pin_required"], true);
     assert!(locked["ficha"].is_null());
 
-    // Unlock with correct PIN
+    // Calling bundle or decision without view_token on PIN-protected share is rejected (401)
+    let (status, _) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/public/fichas/{share_token}/bundle"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Unlock with correct PIN returns view_token + rich FichaPayload
     let (status, unlocked) = send_json(
         &app,
         Method::POST,
@@ -302,26 +394,34 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(unlocked["pin_required"], false);
-    assert!(unlocked["ficha"].is_object());
+    assert_eq!(unlocked["ficha"]["applicant"]["full_name"], "Camila Rojas");
+    assert_eq!(unlocked["ficha"]["applicant"]["meets_requirements"], true);
+    assert_eq!(unlocked["ficha"]["broker"]["plan_tier"], "free");
+    let view_token = unlocked["view_token"].as_str().unwrap().to_string();
 
-    // Bundle returns renamed documents
+    // Bundle with view_token returns standardized Spec 05 §1.3 filenames
     let (status, bundle) = send_json(
         &app,
         Method::GET,
         &format!("/api/v1/public/fichas/{share_token}/bundle"),
-        None,
+        Some(&view_token),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(bundle["files"].as_array().unwrap().len(), 4);
+    let files = bundle["files"].as_array().unwrap();
+    assert_eq!(files.len(), 4);
+    assert_eq!(files[0]["display_name"], "01_Cedula.pdf");
+    assert_eq!(files[1]["display_name"], "02_Liquidaciones_1.pdf");
+    assert_eq!(files[2]["display_name"], "03_AFP_12m.pdf");
+    assert_eq!(files[3]["display_name"], "05_Dicom_CMF.pdf");
 
-    // Landlord approves candidate -> application transitions to approved
+    // Landlord approves candidate with view_token -> application transitions to approved
     let (status, decision) = send_json(
         &app,
         Method::POST,
         &format!("/api/v1/public/fichas/{share_token}/decision"),
-        None,
+        Some(&view_token),
         Some(json!({
             "landlord_decision": "approved",
             "landlord_comment": "Excelente perfil, aprobada.",
@@ -341,6 +441,8 @@ async fn full_v1_lifecycle_across_all_5_modules() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(detail["application"]["status"], "approved");
+    assert_eq!(detail["latest_share"]["landlord_decision"], "approved");
+    assert_eq!(detail["summary"]["verified_income_clp"], 2100000);
 }
 
 #[tokio::test]
@@ -365,7 +467,7 @@ async fn phase6_billing_credit_gating_webhook_and_retention() {
     let token = reg["access_token"].as_str().unwrap().to_string();
     let broker_id = reg["broker"]["id"].as_str().unwrap().to_string();
 
-    // Billing summary
+    // Billing summary aligns with frontend PlanOffer DTO
     let (status, summary) = send_json(
         &app,
         Method::GET,
@@ -376,7 +478,11 @@ async fn phase6_billing_credit_gating_webhook_and_retention() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(summary["credits_remaining"], 3);
-    assert_eq!(summary["plans"].as_array().unwrap().len(), 4);
+    let plans = summary["plans"].as_array().unwrap();
+    assert_eq!(plans.len(), 4);
+    assert_eq!(plans[1]["name"], "Plan Independiente");
+    assert_eq!(plans[1]["price_clp"], 34900);
+    assert_eq!(plans[1]["credits"], 15);
 
     // Checkout session
     let (status, checkout) = send_json(
@@ -494,6 +600,37 @@ async fn phase6_billing_credit_gating_webhook_and_retention() {
         serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(replay_json["duplicate"], true);
     assert_eq!(replay_json["credits_granted"], 0);
+
+    // Buying a Prepago pack on top of Independiente adds +5 credits while preserving Independiente tier (Spec 06 §1.2)
+    let prepago_body = json!({
+        "event_id": "flow_evt_prepago_001",
+        "broker_id": broker_id,
+        "plan_tier": "prepago",
+        "status": "paid",
+    })
+    .to_string();
+    let prepago_sig =
+        compute_webhook_signature("test-webhook-secret", prepago_body.as_bytes()).unwrap();
+    let prepago_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/billing/webhooks/flow")
+        .header("content-type", "application/json")
+        .header("x-webhook-signature", &prepago_sig)
+        .body(Body::from(prepago_body))
+        .unwrap();
+    let prepago_resp = app.clone().oneshot(prepago_req).await.unwrap();
+    assert_eq!(prepago_resp.status(), StatusCode::OK);
+
+    let (_, after_prepago) = send_json(
+        &app,
+        Method::GET,
+        "/api/v1/billing/summary",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(after_prepago["plan_tier"], "independiente");
+    assert_eq!(after_prepago["credits_remaining"], 20);
 
     // 4th ficha now succeeds!
     let (status, _) = send_json(

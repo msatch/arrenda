@@ -69,4 +69,36 @@ impl DocumentStorage for S3DocumentStorage {
 
         Ok(presigned.uri().to_string())
     }
+
+    async fn get_object_bytes(
+        &self,
+        bucket: &str,
+        object_key: &str,
+    ) -> Result<Option<Vec<u8>>, DomainError> {
+        let output = match self
+            .client
+            .get_object()
+            .bucket(bucket)
+            .key(object_key)
+            .send()
+            .await
+        {
+            Ok(out) => out,
+            Err(err) => {
+                let msg = err.to_string();
+                if msg.contains("NoSuchKey") || msg.contains("404") || msg.contains("NotFound") {
+                    return Ok(None);
+                }
+                return Err(DomainError::Storage(format!(
+                    "No se pudo leer documento desde S3: {err}"
+                )));
+            }
+        };
+
+        let collected =
+            output.body.collect().await.map_err(|err| {
+                DomainError::Storage(format!("Error leyendo bytes desde S3: {err}"))
+            })?;
+        Ok(Some(collected.into_bytes().to_vec()))
+    }
 }

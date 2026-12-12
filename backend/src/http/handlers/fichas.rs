@@ -1,22 +1,33 @@
+use std::collections::HashMap;
+
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::domain::chile::income::RentSpec;
 use crate::domain::entities::{
-    Application, ApplicationStatus, DocumentUploadStatus, LandlordDecision, LandlordShare,
-    Participant, ParticipantRole, PlanTier, Property, VerificationCheck,
+    ApplicationStatus, DocumentType, DocumentUploadStatus, EmploymentType, LandlordDecision,
+    LandlordShare, ParticipantRole, PlanTier, RentCurrency, VerificationCheck,
 };
 use crate::domain::error::DomainError;
 use crate::http::auth_extractor::AuthBroker;
 use crate::http::error::ApiError;
-use crate::http::handlers::triage::{summarize_checks, VerificationSummary};
+use crate::http::handlers::intake::checklist_for_employment;
+use crate::http::handlers::triage::{
+    compute_application_metrics, participant_verified_or_declared_income,
+    summarize_checks_with_metrics, CommercialSummaryData, IncomeTrendRow, VerificationSummary,
+    DEFAULT_UF_VALUE_CLP,
+};
 use crate::http::state::AppState;
-use crate::infrastructure::auth::{generate_token, hash_secret, verify_secret};
+use crate::infrastructure::auth::{
+    generate_token, hash_secret, sign_jwt, verify_jwt, verify_secret,
+};
 
 const MAX_PIN_ATTEMPTS_PER_WINDOW: u64 = 5;
+const FICHA_VIEW_TOKEN_TTL_SECS: i64 = 60 * 60 * 2;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateFichaRequest {
@@ -44,20 +55,59 @@ pub struct FichaBrokerBranding {
     pub agency_name: Option<String>,
     pub whatsapp_phone: String,
     pub logo_url: Option<String>,
+    pub plan_tier: PlanTier,
     pub show_watermark: bool,
 }
 
 #[derive(Debug, Serialize)]
+pub struct FichaPropertySummary {
+    pub title: String,
+    pub comuna: String,
+    pub rent_amount: i64,
+    pub rent_currency: RentCurrency,
+    pub common_expenses_clp: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FichaApplicantSummary {
+    pub full_name: String,
+    pub employment_type: EmploymentType,
+    pub verified_monthly_income_clp: i64,
+    pub rent_to_income_ratio: f64,
+    pub meets_requirements: bool,
+    pub employer_name: Option<String>,
+    pub tenure_months: Option<u32>,
+    pub afp_paid_months_12m: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FichaCoParticipantSummary {
+    pub full_name: String,
+    pub role: ParticipantRole,
+    pub employment_type: EmploymentType,
+    pub verified_income_clp: Option<i64>,
+    pub summary_note: Option<String>,
+}
+
+/// Executive 1-page Ficha payload aligned 1-to-1 with `frontend/src/features/landlord/api.ts`
+/// and `specs/05-module5-ficha-landlord.md`.
+#[derive(Debug, Serialize)]
 pub struct FichaPayload {
-    pub broker: FichaBrokerBranding,
-    pub property: Property,
-    pub application: Application,
-    pub participants: Vec<Participant>,
-    pub verification_checks: Vec<VerificationCheck>,
-    pub summary: VerificationSummary,
+    pub share_id: Uuid,
+    pub application_id: Uuid,
     pub include_raw_docs: bool,
     pub landlord_decision: LandlordDecision,
     pub landlord_comment: Option<String>,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub broker: FichaBrokerBranding,
+    pub property: FichaPropertySummary,
+    pub applicant: FichaApplicantSummary,
+    pub income_trend: Vec<IncomeTrendRow>,
+    pub co_participants: Vec<FichaCoParticipantSummary>,
+    pub commercial_summary: Option<CommercialSummaryData>,
+    pub verification_checks: Vec<VerificationCheck>,
+    pub summary: VerificationSummary,
+    pub broker_notes: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,6 +115,8 @@ pub struct PublicFichaResponse {
     pub pin_required: bool,
     pub expired: bool,
     pub ficha: Option<FichaPayload>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,7 +127,7 @@ pub struct UnlockFichaRequest {
 #[derive(Debug, Serialize)]
 pub struct BundleFileItem {
     pub display_name: String,
-    pub doc_type: crate::domain::entities::DocumentType,
+    pub doc_type: DocumentType,
     pub download_url: String,
     pub expires_in_seconds: u64,
 }
@@ -167,6 +219,10 @@ pub async fn create_ficha(
         .await;
 
     let participants = state.repo.list_participants_by_application(app.id).await?;
+    let docs = state.repo.list_documents_by_application(app.id).await?;
+    let extractions = state.repo.list_extractions_by_application(app.id).await?;
+    let metrics = compute_application_metrics(&property, &participants, &docs, &extractions);
+
     let primary_name = participants
         .iter()
         .find(|p| p.role == ParticipantRole::Primary)
@@ -174,10 +230,16 @@ pub async fn create_ficha(
         .unwrap_or_else(|| "Postulante".to_string());
 
     let share_url = format!("{}/ficha/{share_token}", state.config.public_base_url());
-    let whatsapp_message = format!(
-        "Hola, te comparto la Ficha del Postulante para {} ({primary_name}). Puedes revisarla y aprobar en 1 clic aquí: {share_url}",
-        property.title
-    );
+    let whatsapp_message = match metrics.income_ratio {
+        Some(ratio) if ratio > 0.0 => format!(
+            "Hola, te comparto la Ficha del Postulante para {} ({primary_name}, renta verificada {ratio:.1}x). Puedes revisarla y aprobar en 1 clic aquí: {share_url}",
+            property.title
+        ),
+        _ => format!(
+            "Hola, te comparto la Ficha del Postulante para {} ({primary_name}). Puedes revisarla y aprobar en 1 clic aquí: {share_url}",
+            property.title
+        ),
+    };
 
     Ok((
         StatusCode::CREATED,
@@ -219,6 +281,7 @@ pub async fn get_public_ficha(
             pin_required: true,
             expired: false,
             ficha: None,
+            view_token: None,
         }));
     }
 
@@ -228,6 +291,7 @@ pub async fn get_public_ficha(
         pin_required: false,
         expired: false,
         ficha: Some(ficha),
+        view_token: None,
     }))
 }
 
@@ -286,18 +350,27 @@ pub async fn unlock_public_ficha(
         return Err(ApiError::unauthorized("PIN incorrecto"));
     }
 
+    let view_token = sign_jwt(
+        share.id,
+        &format!("ficha:{share_token}"),
+        &state.config.jwt_secret(),
+        FICHA_VIEW_TOKEN_TTL_SECS,
+    )?;
+
     let ficha =
         build_ficha_payload(&state, share.broker_id, share.application_id, Some(&share)).await?;
     Ok(Json(PublicFichaResponse {
         pin_required: false,
         expired: false,
         ficha: Some(ficha),
+        view_token: Some(view_token),
     }))
 }
 
 pub async fn get_public_ficha_bundle(
     State(state): State<AppState>,
     Path(share_token): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<FichaBundleResponse>, ApiError> {
     let share = state
         .repo
@@ -310,6 +383,8 @@ pub async fn get_public_ficha_bundle(
             "Este enlace ha expirado. Solicita uno nuevo a tu corredor.".to_string(),
         )));
     }
+
+    verify_share_view_token_if_pin_set(&state, &share, &headers)?;
 
     if !share.include_raw_docs {
         return Err(ApiError::forbidden(
@@ -331,13 +406,22 @@ pub async fn get_public_ficha_bundle(
         .clone()
         .unwrap_or_else(|| format!("arrenda-{}-applicant-docs", state.config.stage));
 
-    let expires_in = 600;
-    let mut files = Vec::new();
-    for (idx, doc) in docs
+    let valid_docs: Vec<_> = docs
         .iter()
-        .filter(|d| d.upload_status == DocumentUploadStatus::Valid)
-        .enumerate()
-    {
+        .filter(|d| d.upload_status == DocumentUploadStatus::Valid && !d.storage_path.is_empty())
+        .collect();
+
+    let mut type_totals: HashMap<(Uuid, DocumentType), usize> = HashMap::new();
+    for d in &valid_docs {
+        *type_totals
+            .entry((d.participant_id, d.doc_type))
+            .or_insert(0) += 1;
+    }
+
+    let mut type_indices: HashMap<(Uuid, DocumentType), usize> = HashMap::new();
+    let expires_in = 600;
+    let mut files = Vec::with_capacity(valid_docs.len());
+    for doc in valid_docs {
         let role_prefix = participants
             .iter()
             .find(|p| p.id == doc.participant_id)
@@ -348,11 +432,30 @@ pub async fn get_public_ficha_bundle(
             })
             .unwrap_or("");
         let ext = doc.storage_path.rsplit('.').next().unwrap_or("pdf");
-        let display_name = format!(
-            "{role_prefix}{}_{}.{ext}",
-            doc.doc_type.bundle_filename_prefix(),
-            idx + 1
-        );
+        let total_for_type = type_totals
+            .get(&(doc.participant_id, doc.doc_type))
+            .copied()
+            .unwrap_or(1);
+        let next_idx = {
+            let entry = type_indices
+                .entry((doc.participant_id, doc.doc_type))
+                .or_insert(0);
+            *entry += 1;
+            *entry
+        };
+
+        let display_name = if total_for_type > 1 || doc.doc_type == DocumentType::Liquidacion {
+            format!(
+                "{role_prefix}{}_{next_idx}.{ext}",
+                doc.doc_type.bundle_filename_prefix()
+            )
+        } else {
+            format!(
+                "{role_prefix}{}.{ext}",
+                doc.doc_type.bundle_filename_prefix()
+            )
+        };
+
         let download_url = state
             .storage
             .presign_download_url(&bucket, &doc.storage_path, expires_in)
@@ -372,6 +475,7 @@ pub async fn get_public_ficha_bundle(
 pub async fn submit_landlord_decision(
     State(state): State<AppState>,
     Path(share_token): Path<String>,
+    headers: HeaderMap,
     Json(req): Json<LandlordDecisionRequest>,
 ) -> Result<Json<LandlordShare>, ApiError> {
     if req.landlord_decision == LandlordDecision::Pending {
@@ -391,6 +495,8 @@ pub async fn submit_landlord_decision(
             "Este enlace ha expirado. Solicita uno nuevo a tu corredor.".to_string(),
         )));
     }
+
+    verify_share_view_token_if_pin_set(&state, &share, &headers)?;
 
     share.landlord_decision = req.landlord_decision;
     share.landlord_comment = req.landlord_comment;
@@ -418,6 +524,36 @@ pub async fn submit_landlord_decision(
     Ok(Json(updated_share))
 }
 
+fn verify_share_view_token_if_pin_set(
+    state: &AppState,
+    share: &LandlordShare,
+    headers: &HeaderMap,
+) -> Result<(), ApiError> {
+    if share.pin_hash.is_none() {
+        return Ok(());
+    }
+
+    let raw_auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| ApiError::unauthorized("Se requiere desbloquear la Ficha con PIN"))?;
+
+    let token = raw_auth
+        .strip_prefix("Bearer ")
+        .or_else(|| raw_auth.strip_prefix("bearer "))
+        .ok_or_else(|| ApiError::unauthorized("Token de visualización inválido"))?;
+
+    let claims = verify_jwt(token.trim(), &state.config.jwt_secret())?;
+    let expected_scope = format!("ficha:{}", share.share_token);
+    if claims.sub != share.id || claims.user_id != expected_scope {
+        return Err(ApiError::unauthorized(
+            "Token de visualización no corresponde a esta Ficha",
+        ));
+    }
+
+    Ok(())
+}
+
 async fn build_ficha_payload(
     state: &AppState,
     broker_id: Uuid,
@@ -443,26 +579,121 @@ async fn build_ficha_payload(
         .ok_or_else(|| ApiError::not_found("Propiedad no encontrada"))?;
 
     let participants = state.repo.list_participants_by_application(app.id).await?;
+    let docs = state.repo.list_documents_by_application(app.id).await?;
+    let extractions = state.repo.list_extractions_by_application(app.id).await?;
     let checks = state.repo.list_verification_checks(app.id).await?;
-    let summary = summarize_checks(&checks);
+
+    let primary = participants
+        .iter()
+        .find(|p| p.role == ParticipantRole::Primary)
+        .ok_or_else(|| ApiError::not_found("Postulante principal no encontrado"))?;
+
+    let metrics = compute_application_metrics(&property, &participants, &docs, &extractions);
+    let summary =
+        summarize_checks_with_metrics(&checks, metrics.verified_income_clp, metrics.income_ratio);
+
+    let fallback_declared = primary.declared_income_clp.unwrap_or(0)
+        + if property.rules.allow_co_applicant {
+            participants
+                .iter()
+                .filter(|p| p.role == ParticipantRole::CoApplicant)
+                .filter_map(|p| p.declared_income_clp)
+                .sum::<i64>()
+        } else {
+            0
+        };
+    let effective_income_clp = metrics.verified_income_clp.unwrap_or(fallback_declared);
+
+    let obligation_clp = RentSpec {
+        rent_amount: property.rent_amount as f64,
+        rent_currency: property.rent_currency,
+        uf_value_clp: Some(DEFAULT_UF_VALUE_CLP),
+        common_expenses_clp: property.common_expenses_clp,
+        include_common_expenses: property.rules.include_gc,
+    }
+    .monthly_obligation_clp()
+    .unwrap_or(1)
+    .max(1);
+
+    let effective_ratio = metrics
+        .income_ratio
+        .unwrap_or_else(|| (effective_income_clp as f64) / (obligation_clp as f64));
+
+    let meets_requirements =
+        summary.active_red_count == 0 && effective_ratio + 1e-6 >= property.rules.income_multiplier;
+
+    let co_participants: Vec<FichaCoParticipantSummary> = participants
+        .iter()
+        .filter(|p| p.role != ParticipantRole::Primary)
+        .map(|p| {
+            let req_docs =
+                checklist_for_employment(p.employment_type, &property.rules.required_docs);
+            let valid_count = req_docs
+                .iter()
+                .filter(|dt| {
+                    docs.iter().any(|d| {
+                        d.participant_id == p.id
+                            && d.doc_type == **dt
+                            && d.upload_status == DocumentUploadStatus::Valid
+                    })
+                })
+                .count();
+            FichaCoParticipantSummary {
+                full_name: p.full_name.clone(),
+                role: p.role,
+                employment_type: p.employment_type,
+                verified_income_clp: participant_verified_or_declared_income(
+                    p,
+                    &docs,
+                    &extractions,
+                ),
+                summary_note: Some(format!(
+                    "{valid_count}/{} documentos verificados",
+                    req_docs.len()
+                )),
+            }
+        })
+        .collect();
 
     Ok(FichaPayload {
-        broker: FichaBrokerBranding {
-            full_name: broker.full_name,
-            agency_name: broker.agency_name,
-            whatsapp_phone: broker.whatsapp_phone,
-            logo_url: broker.logo_url,
-            show_watermark: broker.plan_tier != PlanTier::Pro,
-        },
-        property,
-        application: app,
-        participants,
-        verification_checks: checks,
-        summary,
+        share_id: share.map(|s| s.id).unwrap_or_else(Uuid::nil),
+        application_id: app.id,
         include_raw_docs: share.map(|s| s.include_raw_docs).unwrap_or(false),
         landlord_decision: share
             .map(|s| s.landlord_decision)
             .unwrap_or(LandlordDecision::Pending),
         landlord_comment: share.and_then(|s| s.landlord_comment.clone()),
+        decided_at: share.and_then(|s| s.decided_at),
+        broker: FichaBrokerBranding {
+            full_name: broker.full_name,
+            agency_name: broker.agency_name,
+            whatsapp_phone: broker.whatsapp_phone,
+            logo_url: broker.logo_url,
+            plan_tier: broker.plan_tier,
+            show_watermark: broker.plan_tier != PlanTier::Pro,
+        },
+        property: FichaPropertySummary {
+            title: property.title,
+            comuna: property.comuna,
+            rent_amount: property.rent_amount,
+            rent_currency: property.rent_currency,
+            common_expenses_clp: property.common_expenses_clp,
+        },
+        applicant: FichaApplicantSummary {
+            full_name: primary.full_name.clone(),
+            employment_type: primary.employment_type,
+            verified_monthly_income_clp: effective_income_clp,
+            rent_to_income_ratio: effective_ratio,
+            meets_requirements,
+            employer_name: metrics.employer_name,
+            tenure_months: metrics.tenure_months,
+            afp_paid_months_12m: metrics.afp_months_paid,
+        },
+        income_trend: metrics.income_trend,
+        co_participants,
+        commercial_summary: metrics.commercial_summary,
+        verification_checks: checks,
+        summary,
+        broker_notes: app.broker_notes,
     })
 }

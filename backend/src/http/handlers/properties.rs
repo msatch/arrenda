@@ -207,47 +207,233 @@ pub async fn patch_property(
     Ok(Json(updated))
 }
 
-/// Best-effort heuristic parser for PortalInmobiliario / TocToc / Yapo listing URLs.
+/// Best-effort metadata & heuristic parser for PortalInmobiliario / TocToc / Yapo listing URLs.
+/// Never fails property creation if the external portal blocks automated fetches or times out.
 pub async fn prefill_url(
     _auth: AuthBroker,
     Json(req): Json<PrefillUrlRequest>,
 ) -> Result<Json<PrefillUrlResponse>, ApiError> {
-    let lower = req.url.to_lowercase();
+    let trimmed_url = req.url.trim();
+    let html_snippet = fetch_listing_html_best_effort(trimmed_url).await;
+    let parsed = extract_prefill_from_url_and_html(trimmed_url, html_snippet.as_deref());
+    Ok(Json(parsed))
+}
+
+async fn fetch_listing_html_best_effort(url: &str) -> Option<String> {
+    if !is_safe_public_http_url(url) {
+        return None;
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .user_agent("Mozilla/5.0 (compatible; ArrendatarioExpressBot/1.0)")
+        .build()
+        .ok()?;
+
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+
+    let bytes = resp.bytes().await.ok()?;
+    let cap = bytes.len().min(131_072);
+    Some(String::from_utf8_lossy(&bytes[..cap]).into_owned())
+}
+
+fn is_safe_public_http_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host_port = rest.split('/').next().unwrap_or_default();
+    let host = host_port.split(':').next().unwrap_or_default();
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || host.starts_with("169.254.")
+        || host.starts_with("0.")
+        || host.contains('[')
+    {
+        return false;
+    }
+    if let Some(second) = host.strip_prefix("172.") {
+        if let Some(octet) = second.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
+            if (16..=31).contains(&octet) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn extract_prefill_from_url_and_html(url: &str, html: Option<&str>) -> PrefillUrlResponse {
     let known_comunas = [
         ("providencia", "Providencia"),
         ("las-condes", "Las Condes"),
+        ("las condes", "Las Condes"),
         ("nunoa", "Ñuñoa"),
+        ("ñuñoa", "Ñuñoa"),
         ("vitacura", "Vitacura"),
         ("santiago", "Santiago"),
         ("vina-del-mar", "Viña del Mar"),
+        ("viña del mar", "Viña del Mar"),
+        ("valparaiso", "Valparaíso"),
+        ("valparaíso", "Valparaíso"),
         ("concepcion", "Concepción"),
+        ("concepción", "Concepción"),
         ("lo-barnechea", "Lo Barnechea"),
+        ("lo barnechea", "Lo Barnechea"),
         ("la-reina", "La Reina"),
+        ("la reina", "La Reina"),
         ("macul", "Macul"),
+        ("san-miguel", "San Miguel"),
+        ("san miguel", "San Miguel"),
+        ("la-florida", "La Florida"),
+        ("la florida", "La Florida"),
+        ("independencia", "Independencia"),
+        ("estacion-central", "Estación Central"),
+        ("temuco", "Temuco"),
+        ("antofagasta", "Antofagasta"),
+        ("la-serena", "La Serena"),
+        ("puerto-montt", "Puerto Montt"),
     ];
+
+    let meta_title = html
+        .and_then(|h| extract_meta_content(h, "og:title").or_else(|| extract_html_tag(h, "title")));
+    let meta_desc = html.and_then(|h| {
+        extract_meta_content(h, "og:description").or_else(|| extract_meta_content(h, "description"))
+    });
+
+    let combined_lower = format!(
+        "{} {} {}",
+        url,
+        meta_title.as_deref().unwrap_or_default(),
+        meta_desc.as_deref().unwrap_or_default()
+    )
+    .to_lowercase();
 
     let comuna = known_comunas
         .iter()
-        .find(|(slug, _)| lower.contains(slug))
+        .find(|(needle, _)| combined_lower.contains(needle))
         .map(|(_, display)| (*display).to_string())
         .unwrap_or_else(|| "Providencia".to_string());
 
-    let title = if lower.contains("casa") {
-        format!("Casa en arriendo en {comuna}")
-    } else if lower.contains("estudio") {
-        format!("Departamento Estudio en {comuna}")
-    } else {
-        format!("Departamento 2D 2B en {comuna}")
-    };
+    let title = meta_title
+        .map(|t| {
+            t.split('|')
+                .next()
+                .unwrap_or(&t)
+                .split(" - Portal")
+                .next()
+                .unwrap_or(&t)
+                .trim()
+                .to_string()
+        })
+        .filter(|t| t.len() >= 6)
+        .unwrap_or_else(|| {
+            if combined_lower.contains("casa") {
+                format!("Casa en arriendo en {comuna}")
+            } else if combined_lower.contains("estudio") {
+                format!("Departamento Estudio en {comuna}")
+            } else {
+                format!("Departamento 2D 2B en {comuna}")
+            }
+        });
 
-    Ok(Json(PrefillUrlResponse {
+    let (rent_amount, rent_currency) =
+        parse_rent_from_text(&combined_lower).unwrap_or((650_000, RentCurrency::Clp));
+
+    let pets_allowed = combined_lower.contains("acepta mascota")
+        || combined_lower.contains("pet friendly")
+        || combined_lower.contains("mascotas permitidas");
+
+    PrefillUrlResponse {
         title,
         comuna,
-        rent_amount: 650_000,
-        rent_currency: RentCurrency::Clp,
+        rent_amount,
+        rent_currency,
         common_expenses_clp: 95_000,
-        pets_allowed: false,
-    }))
+        pets_allowed,
+    }
+}
+
+fn extract_meta_content(html: &str, key: &str) -> Option<String> {
+    let lower = html.to_lowercase();
+    for attr in [format!("property=\"{key}\""), format!("name=\"{key}\"")] {
+        if let Some(pos) = lower.find(&attr) {
+            let window_start = pos.saturating_sub(200);
+            let window_end = (pos + 400).min(html.len());
+            let tag_slice = &html[window_start..window_end];
+            let tag_lower = &lower[window_start..window_end];
+            if let Some(cpos) = tag_lower.find("content=\"") {
+                let rest = &tag_slice[cpos + 9..];
+                if let Some(end_q) = rest.find('"') {
+                    let val = rest[..end_q].trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_html_tag(html: &str, tag: &str) -> Option<String> {
+    let lower = html.to_lowercase();
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = lower.find(&open)? + open.len();
+    let end = lower[start..].find(&close)? + start;
+    let val = html[start..end].trim();
+    if val.is_empty() {
+        None
+    } else {
+        Some(val.to_string())
+    }
+}
+
+fn parse_rent_from_text(lower: &str) -> Option<(i64, RentCurrency)> {
+    // Match "uf 22" or "22 uf"
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    for window in tokens.windows(2) {
+        if window[0] == "uf" {
+            if let Ok(val) = window[1].replace('.', "").parse::<i64>() {
+                if (5..=300).contains(&val) {
+                    return Some((val, RentCurrency::Uf));
+                }
+            }
+        } else if window[1] == "uf" {
+            if let Ok(val) = window[0].replace('.', "").parse::<i64>() {
+                if (5..=300).contains(&val) {
+                    return Some((val, RentCurrency::Uf));
+                }
+            }
+        }
+    }
+
+    // Match CLP rent like "$650.000" or "650000"
+    for tok in &tokens {
+        let digits: String = tok.chars().filter(|c| c.is_ascii_digit()).collect();
+        if let Ok(val) = digits.parse::<i64>() {
+            if (200_000..=15_000_000).contains(&val) {
+                return Some((val, RentCurrency::Clp));
+            }
+        }
+    }
+
+    None
 }
 
 pub async fn get_public_property(
