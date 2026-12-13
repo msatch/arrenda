@@ -139,6 +139,7 @@ describe('ArrendaStack (single prod stack — default zero-NAT mode)', () => {
         Variables: Match.objectLike({
           STAGE: 'prod',
           SSM_PREFIX: '/arrenda/prod',
+          CLOUDFRONT_URL: 'https://umbralarriendo.com',
         }),
       },
       Tags: Match.arrayWith([
@@ -187,6 +188,7 @@ describe('ArrendaStack (single prod stack — default zero-NAT mode)', () => {
 
     template.hasResourceProperties('AWS::CloudFront::Distribution', {
       DistributionConfig: Match.objectLike({
+        Aliases: ['umbralarriendo.com', 'www.umbralarriendo.com'],
         DefaultRootObject: 'index.html',
         CacheBehaviors: Match.arrayWith([
           Match.objectLike({
@@ -209,6 +211,22 @@ describe('ArrendaStack (single prod stack — default zero-NAT mode)', () => {
       Tags: Match.arrayWith([
         { Key: 'Name', Value: 'arrenda-stack-cloudfront' },
       ]),
+    });
+
+    template.hasResourceProperties('AWS::CertificateManager::Certificate', {
+      DomainName: 'umbralarriendo.com',
+      SubjectAlternativeNames: ['www.umbralarriendo.com'],
+      ValidationMethod: 'DNS',
+    });
+
+    template.hasResourceProperties('AWS::Route53::RecordSet', {
+      Name: 'umbralarriendo.com.',
+      Type: 'A',
+    });
+
+    template.hasResourceProperties('AWS::Route53::RecordSet', {
+      Name: 'www.umbralarriendo.com.',
+      Type: 'A',
     });
 
     template.hasOutput('FrontendBucketName', {});

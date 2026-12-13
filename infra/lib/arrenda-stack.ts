@@ -57,8 +57,8 @@ export class ArrendaStack extends Stack {
 
     // Exact top-level stack outputs consumed by GitHub Actions CI/CD
     new CfnOutput(this, 'CloudFrontUrl', {
-      value: `https://${this.frontend.distribution.distributionDomainName}`,
-      description: 'CloudFront distribution HTTPS URL',
+      value: this.frontend.publicAppUrl,
+      description: 'Canonical public HTTPS URL for Umbral',
     });
 
     new CfnOutput(this, 'CloudFrontDistributionId', {

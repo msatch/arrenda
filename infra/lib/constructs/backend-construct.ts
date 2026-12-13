@@ -77,6 +77,9 @@ export class BackendConstruct extends Construct {
         DYNAMODB_TABLE: stateTable.tableName,
         DOCS_BUCKET: applicantDocsBucket.bucketName,
         FICHAS_BUCKET: fichasBucket.bucketName,
+        ...(config.domainName
+          ? { CLOUDFRONT_URL: `https://${config.domainName}` }
+          : {}),
       },
     });
     Tags.of(this.apiFunction).add('Name', 'arrenda-stack-api-lambda', {
