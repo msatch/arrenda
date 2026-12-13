@@ -8,6 +8,10 @@
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Read when modifying Clean Architecture layers, S3/DynamoDB/RDS ownership, `/arrenda/prod/*` SSM parameters, or Ley 21.719 controls.
 - [`docs/CICD.md`](docs/CICD.md) — Read when editing `.github/workflows/`, ARM64 `cargo-lambda` builds, AWS OIDC roles, RDS snapshots, or rollback procedures.
 
+## Testing
+
+Follow [the TDD strategy](docs/TDD.md) for features and fixes. Reproduce the behavior with a failing automated test first, implement the change, then run the affected package checks. Include the regression test in the same PR.
+
 ## Project Invariants
 - **Chilean Spanish UI:** Write all user-facing copy, labels, WhatsApp templates, alerts, and Ficha views in natural Chilean real-estate Spanish (`arriendo`, `gastos comunes`, `liquidación de sueldo`, `renta líquida`, `renta imponible`, `cotizaciones AFP`, `Carpeta Tributaria SII`, `complemento de renta`, `aval`, `UF`, `RUT`).
 - **Deterministic financial & fraud math:** Compute income ratios, RUT Modulo-11 validation, date freshness, AFP continuity, and Liquidación ↔ AFP cross-checks in pure, unit-tested Rust (`backend/src/domain/chile/`). Reserve Multimodal LLMs (`backend/src/infrastructure/llm/`) strictly for unstructured document classification and JSON field extraction.

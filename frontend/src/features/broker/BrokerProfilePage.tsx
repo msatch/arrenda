@@ -40,8 +40,6 @@ export function BrokerProfilePage() {
   const [fullName, setFullName] = useState('');
   const [agencyName, setAgencyName] = useState('');
   const [whatsappPhone, setWhatsappPhone] = useState('');
-  const [taxRut, setTaxRut] = useState('');
-  const [razonSocial, setRazonSocial] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -52,8 +50,6 @@ export function BrokerProfilePage() {
       setFullName(broker.full_name);
       setAgencyName(broker.agency_name ?? '');
       setWhatsappPhone(broker.whatsapp_phone);
-      setTaxRut(broker.tax_rut ?? '');
-      setRazonSocial(broker.razon_social ?? '');
       setLogoUrl(broker.logo_url);
       setBroker(broker);
     }
@@ -68,8 +64,6 @@ export function BrokerProfilePage() {
         full_name: fullName.trim(),
         agency_name: agencyName.trim() || null,
         whatsapp_phone: whatsappPhone.trim(),
-        tax_rut: taxRut.trim(),
-        razon_social: razonSocial.trim() || null,
         logo_url: logoUrl,
       });
       setBroker(updated);
@@ -280,24 +274,6 @@ export function BrokerProfilePage() {
                 value={whatsappPhone}
                 onChange={(e) => setWhatsappPhone(e.target.value)}
                 required
-                fullWidth
-              />
-              <Divider sx={{ my: 0.5 }} />
-              <Typography variant="subtitle2" color="text.secondary">
-                Datos tributarios de esta empresa (SII — opcional)
-              </Typography>
-              <TextField
-                label="RUT empresa / corredor"
-                placeholder="Ej. 76.123.456-7"
-                value={taxRut}
-                onChange={(e) => setTaxRut(e.target.value)}
-                fullWidth
-              />
-              <TextField
-                label="Razón social"
-                placeholder="Ej. Corredora Providencia SpA"
-                value={razonSocial}
-                onChange={(e) => setRazonSocial(e.target.value)}
                 fullWidth
               />
               <Box sx={{ pt: 0.5 }}>
