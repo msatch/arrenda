@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Detect changed packages
     runs-on: ubuntu-latest
     outputs:
@@ -138,3 +141,23 @@ jobs:
 
       - name: Build production bundle
         run: pnpm build
+
+  gate:
+    name: CI gate
+    needs: [changes, backend, frontend, infra]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test gate rules
+        run: node --test .github/scripts/ci-gate.test.mjs
+      - name: Verify selected jobs
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          node --input-type=module <<'JS'
+          import { checkResults } from './.github/scripts/ci-gate.mjs';
+          checkResults(JSON.parse(process.env.JOBS));
+          JS

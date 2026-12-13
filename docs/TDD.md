@@ -1,4 +1,4 @@
-# Proposed test-driven development strategy
+# Test-driven development strategy
 
 Every feature and bug fix ships with automated evidence of the behavior in the same pull request. Reviewers should be able to identify which test would catch a regression.
 
@@ -36,4 +36,8 @@ Use Node 22 and pnpm 9 for the frontend. Run each row from its package directory
 
 If local edits are only partly committed, use a clean worktree to verify the proposed commit. Uncommitted type declarations can hide broken builds.
 
-**Proposed rollout** — Use the PR checklist immediately. Require PRs and a stable CI result before merging to main. Because package jobs are path-filtered, a required aggregate check should verify that change detection succeeded and every selected job passed. Review test relevance in code review. CI can verify test results but cannot establish test-first order. Track escaped defects and flaky tests monthly to prioritize missing cases.
+## Merge policy
+
+Every change to `main` goes through a pull request. The required `CI gate` runs even when package jobs fail or skip. It checks change detection and requires success for each selected package. Documentation-only PRs still run the gate tests. Run them locally from the repository root with `node --test .github/scripts/ci-gate.test.mjs`.
+
+Use the PR template to record the failing example and passing checks. Review test relevance before merging. CI verifies job results and cannot establish test-first order. Each month, review escaped defects and flaky tests to prioritize missing regression cases.
