@@ -1,6 +1,7 @@
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 export const AUTH_TOKEN_STORAGE_KEY = 'arrenda_access_token';
+export const ACTIVE_WORKSPACE_STORAGE_KEY = 'arrenda_active_workspace_id';
 export const AUTH_EXPIRED_EVENT = 'arrenda:auth-expired';
 
 /**
@@ -54,6 +55,32 @@ export function setStoredAuthToken(token: string): void {
 export function clearStoredAuthToken(): void {
   try {
     window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredWorkspaceId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+    return raw && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredWorkspaceId(workspaceId: string): void {
+  try {
+    window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, workspaceId);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearStoredWorkspaceId(): void {
+  try {
+    window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -103,10 +130,12 @@ export async function apiRequest<T>(
   const url = `${API_BASE_URL}${normalizedPath}`;
 
   const token = skipAuth ? null : getStoredAuthToken();
+  const workspaceId = skipAuth ? null : getStoredWorkspaceId();
   const mergedHeaders: Record<string, string> = {
     Accept: 'application/json',
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token && workspaceId ? { 'X-Workspace-Id': workspaceId } : {}),
   };
 
   if (headers) {

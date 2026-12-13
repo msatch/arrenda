@@ -74,9 +74,19 @@ describe('Broker Modules 1 & 4 flows', () => {
       credits_remaining: 3,
       created_at: '2026-12-10T10:00:00Z',
     };
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(Response.json(broker))
-      .mockResolvedValueOnce(Response.json({ ...broker, full_name: 'Ana Soto' }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/v1/workspaces')) {
+        return Response.json({
+          active_workspace_id: broker.id,
+          workspaces: [{ broker, role: 'owner' }],
+        });
+      }
+      if (init?.method === 'PATCH') {
+        return Response.json({ ...broker, full_name: 'Ana Soto' });
+      }
+      return Response.json(broker);
+    });
 
     renderBrokerRoute('/dashboard/perfil');
     fireEvent.change(await screen.findByDisplayValue(broker.full_name), {
@@ -102,12 +112,19 @@ describe('Broker Modules 1 & 4 flows', () => {
       configurable: true,
     });
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify(SAMPLE_PROPERTY), {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/v1/workspaces')) {
+        return new Response(
+          JSON.stringify({ active_workspace_id: 'broker-1', workspaces: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(SAMPLE_PROPERTY), {
         status: 201,
         headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+      });
+    });
 
     renderBrokerRoute('/dashboard/properties/new');
 
@@ -349,12 +366,19 @@ describe('Broker Modules 1 & 4 flows', () => {
       },
     ];
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/v1/workspaces')) {
+        return new Response(
+          JSON.stringify({ active_workspace_id: 'broker-1', workspaces: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
         JSON.stringify({ property: SAMPLE_PROPERTY, candidates }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
+      );
+    });
 
     renderBrokerRoute('/dashboard/properties/prop-1/comparar?ids=app-1,app-2');
 

@@ -8,13 +8,17 @@ use uuid::Uuid;
 
 use crate::domain::entities::{
     Application, Broker, Document, Extraction, LandlordShare, Participant, PlanTier, Property,
-    VerificationCheck,
+    User, VerificationCheck, WorkspaceInvite, WorkspaceMember, WorkspaceMemberDetail,
+    WorkspaceSummary,
 };
 use crate::domain::error::DomainError;
 use crate::domain::ports::{ArrendaRepository, DocumentStorage, SessionStore};
 
 #[derive(Default)]
 struct MemoryData {
+    users: HashMap<Uuid, User>,
+    members: Vec<WorkspaceMember>,
+    invites: HashMap<Uuid, WorkspaceInvite>,
     brokers: HashMap<Uuid, Broker>,
     properties: HashMap<Uuid, Property>,
     applications: HashMap<Uuid, Application>,
@@ -39,29 +43,228 @@ impl InMemoryRepository {
 
 #[async_trait]
 impl ArrendaRepository for InMemoryRepository {
-    async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
+    async fn create_user(&self, user: &User) -> Result<User, DomainError> {
         let mut guard = self.data.write().await;
-        let norm = broker.user_id.trim().to_lowercase();
+        let norm = user.email.trim().to_lowercase();
         if guard
-            .brokers
+            .users
             .values()
-            .any(|b| b.user_id.trim().to_lowercase() == norm)
+            .any(|u| u.email.trim().to_lowercase() == norm)
         {
             return Err(DomainError::Conflict(
                 "Ya existe una cuenta registrada con ese correo".to_string(),
             ));
         }
-        if let Some(ref gsub) = broker.google_sub {
+        if let Some(ref gsub) = user.google_sub {
             if guard
-                .brokers
+                .users
                 .values()
-                .any(|b| b.google_sub.as_deref() == Some(gsub.as_str()))
+                .any(|u| u.google_sub.as_deref() == Some(gsub.as_str()))
             {
                 return Err(DomainError::Conflict(
                     "Ya existe una cuenta vinculada a esta identidad de Google".to_string(),
                 ));
             }
         }
+        let mut stored = user.clone();
+        stored.email = norm;
+        guard.users.insert(stored.id, stored.clone());
+        Ok(stored)
+    }
+
+    async fn find_user_by_id(&self, user_id: Uuid) -> Result<Option<User>, DomainError> {
+        let guard = self.data.read().await;
+        Ok(guard.users.get(&user_id).cloned())
+    }
+
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<User>, DomainError> {
+        let guard = self.data.read().await;
+        let norm = email.trim().to_lowercase();
+        Ok(guard
+            .users
+            .values()
+            .find(|u| u.email.trim().to_lowercase() == norm)
+            .cloned())
+    }
+
+    async fn find_user_by_google_sub(&self, google_sub: &str) -> Result<Option<User>, DomainError> {
+        let guard = self.data.read().await;
+        Ok(guard
+            .users
+            .values()
+            .find(|u| u.google_sub.as_deref() == Some(google_sub))
+            .cloned())
+    }
+
+    async fn update_user(&self, user: &User) -> Result<User, DomainError> {
+        let mut guard = self.data.write().await;
+        if !guard.users.contains_key(&user.id) {
+            return Err(DomainError::NotFound("Usuario no encontrado".to_string()));
+        }
+        guard.users.insert(user.id, user.clone());
+        Ok(user.clone())
+    }
+
+    async fn add_workspace_member(
+        &self,
+        member: &WorkspaceMember,
+    ) -> Result<WorkspaceMember, DomainError> {
+        let mut guard = self.data.write().await;
+        if let Some(existing) = guard
+            .members
+            .iter_mut()
+            .find(|m| m.user_id == member.user_id && m.broker_id == member.broker_id)
+        {
+            existing.role = member.role;
+            return Ok(existing.clone());
+        }
+        guard.members.push(member.clone());
+        Ok(member.clone())
+    }
+
+    async fn find_workspace_member(
+        &self,
+        user_id: Uuid,
+        broker_id: Uuid,
+    ) -> Result<Option<WorkspaceMember>, DomainError> {
+        let guard = self.data.read().await;
+        Ok(guard
+            .members
+            .iter()
+            .find(|m| m.user_id == user_id && m.broker_id == broker_id)
+            .cloned())
+    }
+
+    async fn list_user_workspaces(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WorkspaceSummary>, DomainError> {
+        let guard = self.data.read().await;
+        let mut list: Vec<WorkspaceSummary> = guard
+            .members
+            .iter()
+            .filter(|m| m.user_id == user_id)
+            .filter_map(|m| {
+                guard
+                    .brokers
+                    .get(&m.broker_id)
+                    .map(|broker| WorkspaceSummary {
+                        broker: broker.clone(),
+                        role: m.role,
+                    })
+            })
+            .collect();
+        list.sort_by_key(|item| item.broker.created_at);
+        Ok(list)
+    }
+
+    async fn list_workspace_members(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceMemberDetail>, DomainError> {
+        let guard = self.data.read().await;
+        let mut out: Vec<WorkspaceMemberDetail> = guard
+            .members
+            .iter()
+            .filter(|m| m.broker_id == broker_id)
+            .filter_map(|m| {
+                guard.users.get(&m.user_id).map(|u| WorkspaceMemberDetail {
+                    id: m.id,
+                    user_id: m.user_id,
+                    broker_id: m.broker_id,
+                    email: u.email.clone(),
+                    full_name: u.full_name.clone(),
+                    role: m.role,
+                    created_at: m.created_at,
+                })
+            })
+            .collect();
+        out.sort_by_key(|m| m.created_at);
+        Ok(out)
+    }
+
+    async fn remove_workspace_member(
+        &self,
+        broker_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let mut guard = self.data.write().await;
+        let before = guard.members.len();
+        guard
+            .members
+            .retain(|m| !(m.broker_id == broker_id && m.user_id == user_id));
+        Ok(guard.members.len() < before)
+    }
+
+    async fn create_workspace_invite(
+        &self,
+        invite: &WorkspaceInvite,
+    ) -> Result<WorkspaceInvite, DomainError> {
+        let mut guard = self.data.write().await;
+        let mut stored = invite.clone();
+        stored.email = stored.email.trim().to_lowercase();
+        guard.invites.insert(stored.id, stored.clone());
+        Ok(stored)
+    }
+
+    async fn find_workspace_invite_by_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<WorkspaceInvite>, DomainError> {
+        let guard = self.data.read().await;
+        Ok(guard
+            .invites
+            .values()
+            .find(|inv| inv.token == token)
+            .cloned())
+    }
+
+    async fn list_workspace_invites(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceInvite>, DomainError> {
+        let guard = self.data.read().await;
+        let mut list: Vec<WorkspaceInvite> = guard
+            .invites
+            .values()
+            .filter(|inv| inv.broker_id == broker_id && inv.accepted_at.is_none())
+            .cloned()
+            .collect();
+        list.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        Ok(list)
+    }
+
+    async fn mark_workspace_invite_accepted(
+        &self,
+        invite_id: Uuid,
+        accepted_at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut guard = self.data.write().await;
+        if let Some(inv) = guard.invites.get_mut(&invite_id) {
+            inv.accepted_at = Some(accepted_at);
+        }
+        Ok(())
+    }
+
+    async fn delete_workspace_invite(
+        &self,
+        broker_id: Uuid,
+        invite_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let mut guard = self.data.write().await;
+        if guard
+            .invites
+            .get(&invite_id)
+            .is_some_and(|inv| inv.broker_id == broker_id)
+        {
+            guard.invites.remove(&invite_id);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
+        let mut guard = self.data.write().await;
         guard.brokers.insert(broker.id, broker.clone());
         Ok(broker.clone())
     }
@@ -117,6 +320,9 @@ impl ArrendaRepository for InMemoryRepository {
             && matches!(broker.plan_tier, PlanTier::Independiente | PlanTier::Pro))
         {
             broker.plan_tier = plan_tier;
+        }
+        if plan_tier == PlanTier::Pro && broker.seat_limit < 3 {
+            broker.seat_limit = 3;
         }
         broker.credits_remaining = broker.credits_remaining.saturating_add(credits_to_add);
         Ok(broker.clone())

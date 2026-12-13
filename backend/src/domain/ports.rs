@@ -4,17 +4,69 @@ use uuid::Uuid;
 
 use crate::domain::entities::{
     Application, Broker, Document, Extraction, LandlordShare, Participant, PlanTier, Property,
-    VerificationCheck,
+    User, VerificationCheck, WorkspaceInvite, WorkspaceMember, WorkspaceMemberDetail,
+    WorkspaceSummary,
 };
 use crate::domain::error::DomainError;
 use crate::domain::extraction::{
     DocumentExtractionInput, ExtractionResult, SanityCheckResult, UploadSanityInput,
 };
 
-/// Unified persistence port covering all 8 canonical entities with strict `broker_id` isolation.
+/// Unified persistence port covering users, memberships, and all 8 tenant-scoped entities.
 #[async_trait]
 pub trait ArrendaRepository: Send + Sync {
-    // --- Brokers ---
+    // --- Users & Workspace Memberships ---
+    async fn create_user(&self, user: &User) -> Result<User, DomainError>;
+    async fn find_user_by_id(&self, user_id: Uuid) -> Result<Option<User>, DomainError>;
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<User>, DomainError>;
+    async fn find_user_by_google_sub(&self, google_sub: &str) -> Result<Option<User>, DomainError>;
+    async fn update_user(&self, user: &User) -> Result<User, DomainError>;
+    async fn add_workspace_member(
+        &self,
+        member: &WorkspaceMember,
+    ) -> Result<WorkspaceMember, DomainError>;
+    async fn find_workspace_member(
+        &self,
+        user_id: Uuid,
+        broker_id: Uuid,
+    ) -> Result<Option<WorkspaceMember>, DomainError>;
+    async fn list_user_workspaces(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WorkspaceSummary>, DomainError>;
+    async fn list_workspace_members(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceMemberDetail>, DomainError>;
+    async fn remove_workspace_member(
+        &self,
+        broker_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, DomainError>;
+    async fn create_workspace_invite(
+        &self,
+        invite: &WorkspaceInvite,
+    ) -> Result<WorkspaceInvite, DomainError>;
+    async fn find_workspace_invite_by_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<WorkspaceInvite>, DomainError>;
+    async fn list_workspace_invites(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceInvite>, DomainError>;
+    async fn mark_workspace_invite_accepted(
+        &self,
+        invite_id: Uuid,
+        accepted_at: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn delete_workspace_invite(
+        &self,
+        broker_id: Uuid,
+        invite_id: Uuid,
+    ) -> Result<bool, DomainError>;
+
+    // --- Brokers (Workspaces / Companies) ---
     async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError>;
     async fn find_broker_by_id(&self, broker_id: Uuid) -> Result<Option<Broker>, DomainError>;
     async fn find_broker_by_user_id(&self, user_id: &str) -> Result<Option<Broker>, DomainError>;

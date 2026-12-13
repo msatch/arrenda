@@ -26,6 +26,7 @@ import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MenuOutlinedIcon from '@mui/icons-material/MenuOutlined';
@@ -33,6 +34,7 @@ import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import { useAuth } from '../../app/auth';
 import { designTokens } from '../../theme';
 import { UmbralLogo } from './UmbralLogo';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 export function BrokerLayout() {
   const { logout } = useAuth();
@@ -60,6 +62,12 @@ export function BrokerLayout() {
       to: '/dashboard',
       icon: <DashboardOutlinedIcon fontSize="small" />,
       active: isActive('/dashboard'),
+    },
+    {
+      label: 'Equipo',
+      to: '/dashboard/equipo',
+      icon: <GroupOutlinedIcon fontSize="small" />,
+      active: isActive('/dashboard/equipo'),
     },
     {
       label: 'Planes y Créditos',
@@ -128,6 +136,10 @@ export function BrokerLayout() {
                 }}
               >
                 <UmbralLogo variant="inverse" height={24} />
+              </Box>
+
+              <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+                <WorkspaceSwitcher />
               </Box>
             </Stack>
 
@@ -260,6 +272,10 @@ export function BrokerLayout() {
               </IconButton>
             </Stack>
             <Divider sx={{ borderColor: designTokens.navyBorder, mb: 1.5 }} />
+
+            <Box sx={{ mb: 1.5 }}>
+              <WorkspaceSwitcher fullWidth onSelect={() => setMobileMenuOpen(false)} />
+            </Box>
 
             <Button
               component={RouterLink}

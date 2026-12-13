@@ -4,6 +4,7 @@ import type {
   AuthProvidersResponse,
   Broker,
   GoogleExchangeResponse,
+  WorkspaceSummary,
 } from '../shared/types/domain';
 
 export interface RegisterRequest {
@@ -22,6 +23,7 @@ export interface LoginRequest {
 export interface AuthResponse {
   access_token: string;
   broker: Broker;
+  workspaces?: WorkspaceSummary[];
 }
 
 export function registerBroker(payload: RegisterRequest): Promise<AuthResponse> {

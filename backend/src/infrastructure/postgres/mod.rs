@@ -9,8 +9,9 @@ use uuid::Uuid;
 use crate::domain::entities::{
     Application, ApplicationStatus, Broker, Document, DocumentType, DocumentUploadStatus,
     EmploymentType, Extraction, LandlordDecision, LandlordShare, Participant, ParticipantRole,
-    PlanTier, Property, PropertyRules, PropertyStatus, RentCurrency, VerificationCheck,
-    VerificationSeverity,
+    PlanTier, Property, PropertyRules, PropertyStatus, RentCurrency, User, VerificationCheck,
+    VerificationSeverity, WorkspaceInvite, WorkspaceMember, WorkspaceMemberDetail, WorkspaceRole,
+    WorkspaceSummary,
 };
 use crate::domain::error::DomainError;
 use crate::domain::ports::ArrendaRepository;
@@ -93,6 +94,42 @@ fn enum_from_str<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, DomainE
         .map_err(|err| DomainError::Persistence(format!("Valor enum inválido '{raw}': {err}")))
 }
 
+fn map_user(row: &PgRow) -> Result<User, DomainError> {
+    Ok(User {
+        id: row.try_get("id").map_err(db_err)?,
+        email: row.try_get("email").map_err(db_err)?,
+        password_hash: row.try_get("password_hash").map_err(db_err)?,
+        google_sub: row.try_get("google_sub").map_err(db_err)?,
+        full_name: row.try_get("full_name").map_err(db_err)?,
+        trial_granted_at: row.try_get("trial_granted_at").map_err(db_err)?,
+        created_at: row.try_get("created_at").map_err(db_err)?,
+    })
+}
+
+fn map_workspace_member(row: &PgRow) -> Result<WorkspaceMember, DomainError> {
+    Ok(WorkspaceMember {
+        id: row.try_get("id").map_err(db_err)?,
+        user_id: row.try_get("user_id").map_err(db_err)?,
+        broker_id: row.try_get("broker_id").map_err(db_err)?,
+        role: enum_from_str::<WorkspaceRole>(row.try_get::<&str, _>("role").map_err(db_err)?)?,
+        created_at: row.try_get("created_at").map_err(db_err)?,
+    })
+}
+
+fn map_workspace_invite(row: &PgRow) -> Result<WorkspaceInvite, DomainError> {
+    Ok(WorkspaceInvite {
+        id: row.try_get("id").map_err(db_err)?,
+        broker_id: row.try_get("broker_id").map_err(db_err)?,
+        email: row.try_get("email").map_err(db_err)?,
+        role: enum_from_str::<WorkspaceRole>(row.try_get::<&str, _>("role").map_err(db_err)?)?,
+        token: row.try_get("token").map_err(db_err)?,
+        invited_by: row.try_get("invited_by").map_err(db_err)?,
+        expires_at: row.try_get("expires_at").map_err(db_err)?,
+        accepted_at: row.try_get("accepted_at").map_err(db_err)?,
+        created_at: row.try_get("created_at").map_err(db_err)?,
+    })
+}
+
 fn map_broker(row: &PgRow) -> Result<Broker, DomainError> {
     Ok(Broker {
         id: row.try_get("id").map_err(db_err)?,
@@ -103,6 +140,9 @@ fn map_broker(row: &PgRow) -> Result<Broker, DomainError> {
         logo_url: row.try_get("logo_url").map_err(db_err)?,
         plan_tier: enum_from_str::<PlanTier>(row.try_get::<&str, _>("plan_tier").map_err(db_err)?)?,
         credits_remaining: row.try_get("credits_remaining").map_err(db_err)?,
+        seat_limit: row.try_get("seat_limit").unwrap_or(1),
+        tax_rut: row.try_get("tax_rut").ok().flatten(),
+        razon_social: row.try_get("razon_social").ok().flatten(),
         password_hash: row.try_get("password_hash").map_err(db_err)?,
         google_sub: row.try_get("google_sub").map_err(db_err)?,
         created_at: row.try_get("created_at").map_err(db_err)?,
@@ -237,10 +277,273 @@ fn map_share(row: &PgRow) -> Result<LandlordShare, DomainError> {
 
 #[async_trait]
 impl ArrendaRepository for PostgresRepository {
+    async fn create_user(&self, user: &User) -> Result<User, DomainError> {
+        let row = sqlx::query(
+            "INSERT INTO users (id, email, password_hash, google_sub, full_name, trial_granted_at, created_at)
+             VALUES ($1, LOWER(TRIM($2)), $3, $4, $5, $6, $7) RETURNING *",
+        )
+        .bind(user.id)
+        .bind(&user.email)
+        .bind(&user.password_hash)
+        .bind(&user.google_sub)
+        .bind(&user.full_name)
+        .bind(user.trial_granted_at)
+        .bind(user.created_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|err| {
+            if let sqlx::Error::Database(ref db) = err {
+                if db.code().as_deref() == Some("23505") {
+                    return DomainError::Conflict(
+                        "Ya existe una cuenta registrada con ese correo".to_string(),
+                    );
+                }
+            }
+            db_err(err)
+        })?;
+        map_user(&row)
+    }
+
+    async fn find_user_by_id(&self, user_id: Uuid) -> Result<Option<User>, DomainError> {
+        let row = sqlx::query("SELECT * FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(map_user).transpose()
+    }
+
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<User>, DomainError> {
+        let row = sqlx::query("SELECT * FROM users WHERE LOWER(email) = LOWER(TRIM($1))")
+            .bind(email)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(map_user).transpose()
+    }
+
+    async fn find_user_by_google_sub(&self, google_sub: &str) -> Result<Option<User>, DomainError> {
+        let row = sqlx::query("SELECT * FROM users WHERE google_sub = $1")
+            .bind(google_sub)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(map_user).transpose()
+    }
+
+    async fn update_user(&self, user: &User) -> Result<User, DomainError> {
+        let row = sqlx::query(
+            "UPDATE users
+             SET full_name = $2, password_hash = $3, google_sub = $4, trial_granted_at = $5
+             WHERE id = $1
+             RETURNING *",
+        )
+        .bind(user.id)
+        .bind(&user.full_name)
+        .bind(&user.password_hash)
+        .bind(&user.google_sub)
+        .bind(user.trial_granted_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
+        map_user(&row)
+    }
+
+    async fn add_workspace_member(
+        &self,
+        member: &WorkspaceMember,
+    ) -> Result<WorkspaceMember, DomainError> {
+        let row = sqlx::query(
+            "INSERT INTO workspace_members (id, user_id, broker_id, role, created_at)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (user_id, broker_id) DO UPDATE SET role = EXCLUDED.role
+             RETURNING *",
+        )
+        .bind(member.id)
+        .bind(member.user_id)
+        .bind(member.broker_id)
+        .bind(enum_to_str(&member.role))
+        .bind(member.created_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
+        map_workspace_member(&row)
+    }
+
+    async fn find_workspace_member(
+        &self,
+        user_id: Uuid,
+        broker_id: Uuid,
+    ) -> Result<Option<WorkspaceMember>, DomainError> {
+        let row =
+            sqlx::query("SELECT * FROM workspace_members WHERE user_id = $1 AND broker_id = $2")
+                .bind(user_id)
+                .bind(broker_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_err)?;
+        row.as_ref().map(map_workspace_member).transpose()
+    }
+
+    async fn list_user_workspaces(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WorkspaceSummary>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT b.*, wm.role AS member_role
+             FROM workspace_members wm
+             INNER JOIN brokers b ON b.id = wm.broker_id
+             WHERE wm.user_id = $1
+             ORDER BY b.created_at ASC",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let broker = map_broker(row)?;
+            let role = enum_from_str::<WorkspaceRole>(
+                row.try_get::<&str, _>("member_role").map_err(db_err)?,
+            )?;
+            out.push(WorkspaceSummary { broker, role });
+        }
+        Ok(out)
+    }
+
+    async fn list_workspace_members(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceMemberDetail>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT wm.id, wm.user_id, wm.broker_id, u.email, u.full_name, wm.role, wm.created_at
+             FROM workspace_members wm
+             INNER JOIN users u ON u.id = wm.user_id
+             WHERE wm.broker_id = $1
+             ORDER BY wm.created_at ASC",
+        )
+        .bind(broker_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            out.push(WorkspaceMemberDetail {
+                id: row.try_get("id").map_err(db_err)?,
+                user_id: row.try_get("user_id").map_err(db_err)?,
+                broker_id: row.try_get("broker_id").map_err(db_err)?,
+                email: row.try_get("email").map_err(db_err)?,
+                full_name: row.try_get("full_name").map_err(db_err)?,
+                role: enum_from_str::<WorkspaceRole>(
+                    row.try_get::<&str, _>("role").map_err(db_err)?,
+                )?,
+                created_at: row.try_get("created_at").map_err(db_err)?,
+            });
+        }
+        Ok(out)
+    }
+
+    async fn remove_workspace_member(
+        &self,
+        broker_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let res =
+            sqlx::query("DELETE FROM workspace_members WHERE broker_id = $1 AND user_id = $2")
+                .bind(broker_id)
+                .bind(user_id)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    async fn create_workspace_invite(
+        &self,
+        invite: &WorkspaceInvite,
+    ) -> Result<WorkspaceInvite, DomainError> {
+        let row = sqlx::query(
+            "INSERT INTO workspace_invites (id, broker_id, email, role, token, invited_by, expires_at, accepted_at, created_at)
+             VALUES ($1, $2, LOWER(TRIM($3)), $4, $5, $6, $7, $8, $9)
+             RETURNING *",
+        )
+        .bind(invite.id)
+        .bind(invite.broker_id)
+        .bind(&invite.email)
+        .bind(enum_to_str(&invite.role))
+        .bind(&invite.token)
+        .bind(invite.invited_by)
+        .bind(invite.expires_at)
+        .bind(invite.accepted_at)
+        .bind(invite.created_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
+        map_workspace_invite(&row)
+    }
+
+    async fn find_workspace_invite_by_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<WorkspaceInvite>, DomainError> {
+        let row = sqlx::query("SELECT * FROM workspace_invites WHERE token = $1")
+            .bind(token)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.as_ref().map(map_workspace_invite).transpose()
+    }
+
+    async fn list_workspace_invites(
+        &self,
+        broker_id: Uuid,
+    ) -> Result<Vec<WorkspaceInvite>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT * FROM workspace_invites
+             WHERE broker_id = $1 AND accepted_at IS NULL
+             ORDER BY created_at DESC",
+        )
+        .bind(broker_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.iter().map(map_workspace_invite).collect()
+    }
+
+    async fn mark_workspace_invite_accepted(
+        &self,
+        invite_id: Uuid,
+        accepted_at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        sqlx::query("UPDATE workspace_invites SET accepted_at = $2 WHERE id = $1")
+            .bind(invite_id)
+            .bind(accepted_at)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn delete_workspace_invite(
+        &self,
+        broker_id: Uuid,
+        invite_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let res = sqlx::query("DELETE FROM workspace_invites WHERE broker_id = $1 AND id = $2")
+            .bind(broker_id)
+            .bind(invite_id)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        Ok(res.rows_affected() > 0)
+    }
+
     async fn create_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
         let row = sqlx::query(
-            "INSERT INTO brokers (id, user_id, full_name, agency_name, whatsapp_phone, logo_url, plan_tier, credits_remaining, password_hash, google_sub, created_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",
+            "INSERT INTO brokers (id, user_id, full_name, agency_name, whatsapp_phone, logo_url, plan_tier, credits_remaining, seat_limit, tax_rut, razon_social, password_hash, google_sub, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *",
         )
         .bind(broker.id)
         .bind(&broker.user_id)
@@ -250,6 +553,9 @@ impl ArrendaRepository for PostgresRepository {
         .bind(&broker.logo_url)
         .bind(enum_to_str(&broker.plan_tier))
         .bind(broker.credits_remaining)
+        .bind(broker.seat_limit)
+        .bind(&broker.tax_rut)
+        .bind(&broker.razon_social)
         .bind(&broker.password_hash)
         .bind(&broker.google_sub)
         .bind(broker.created_at)
@@ -269,11 +575,13 @@ impl ArrendaRepository for PostgresRepository {
     }
 
     async fn find_broker_by_user_id(&self, user_id: &str) -> Result<Option<Broker>, DomainError> {
-        let row = sqlx::query("SELECT * FROM brokers WHERE LOWER(user_id) = LOWER($1)")
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(db_err)?;
+        let row = sqlx::query(
+            "SELECT * FROM brokers WHERE LOWER(user_id) = LOWER($1) ORDER BY created_at ASC LIMIT 1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
         row.as_ref().map(map_broker).transpose()
     }
 
@@ -281,23 +589,29 @@ impl ArrendaRepository for PostgresRepository {
         &self,
         google_sub: &str,
     ) -> Result<Option<Broker>, DomainError> {
-        let row = sqlx::query("SELECT * FROM brokers WHERE google_sub = $1")
-            .bind(google_sub)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(db_err)?;
+        let row = sqlx::query(
+            "SELECT * FROM brokers WHERE google_sub = $1 ORDER BY created_at ASC LIMIT 1",
+        )
+        .bind(google_sub)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
         row.as_ref().map(map_broker).transpose()
     }
 
     async fn update_broker(&self, broker: &Broker) -> Result<Broker, DomainError> {
         let row = sqlx::query(
-            "UPDATE brokers SET full_name=$2, agency_name=$3, whatsapp_phone=$4, logo_url=$5, google_sub=$6 WHERE id=$1 RETURNING *",
+            "UPDATE brokers
+             SET full_name=$2, agency_name=$3, whatsapp_phone=$4, logo_url=$5, tax_rut=$6, razon_social=$7, google_sub=$8
+             WHERE id=$1 RETURNING *",
         )
         .bind(broker.id)
         .bind(&broker.full_name)
         .bind(&broker.agency_name)
         .bind(&broker.whatsapp_phone)
         .bind(&broker.logo_url)
+        .bind(&broker.tax_rut)
+        .bind(&broker.razon_social)
         .bind(&broker.google_sub)
         .fetch_one(&self.pool)
         .await
@@ -316,6 +630,10 @@ impl ArrendaRepository for PostgresRepository {
              SET plan_tier = CASE
                  WHEN $2 = 'prepago' AND plan_tier IN ('independiente', 'pro') THEN plan_tier
                  ELSE $2
+             END,
+             seat_limit = CASE
+                 WHEN $2 = 'pro' THEN GREATEST(seat_limit, 3)
+                 ELSE seat_limit
              END,
              credits_remaining = credits_remaining + $3
              WHERE id = $1

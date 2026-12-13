@@ -7,14 +7,17 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::domain::entities::{Broker, PlanTier};
+use crate::domain::chile::rut::Rut;
+use crate::domain::entities::{
+    Broker, PlanTier, User, WorkspaceMember, WorkspaceRole, WorkspaceSummary,
+};
 use crate::domain::error::DomainError;
 use crate::http::auth_extractor::AuthBroker;
 use crate::http::error::ApiError;
 use crate::http::state::AppState;
 use crate::infrastructure::auth::{
     constant_time_str_eq, generate_token, hash_secret, pkce_s256_challenge, sha256_b64url,
-    sign_jwt, verify_secret,
+    sign_user_jwt, verify_secret,
 };
 use crate::infrastructure::google_oauth::{
     percent_encode_component, GoogleAuthUrlParams, GoogleCodeExchangeRequest, GoogleIdClaims,
@@ -48,6 +51,22 @@ pub struct LoginRequest {
 pub struct AuthResponse {
     pub access_token: String,
     pub broker: Broker,
+    pub workspaces: Vec<WorkspaceSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorkspacesListResponse {
+    pub active_workspace_id: Uuid,
+    pub workspaces: Vec<WorkspaceSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWorkspaceRequest {
+    pub agency_name: String,
+    pub full_name: Option<String>,
+    pub whatsapp_phone: String,
+    pub tax_rut: Option<String>,
+    pub razon_social: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,6 +95,7 @@ pub struct GoogleExchangeRequest {
 pub struct GoogleExchangeResponse {
     pub access_token: String,
     pub broker: Broker,
+    pub workspaces: Vec<WorkspaceSummary>,
     pub return_to: String,
 }
 
@@ -90,6 +110,7 @@ struct OAuthStateRecord {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct OAuthTicketRecord {
+    user_id: Uuid,
     broker_id: Uuid,
     return_to: String,
     expires_at_ts: i64,
@@ -101,6 +122,8 @@ pub struct UpdateBrokerRequest {
     pub agency_name: Option<String>,
     pub whatsapp_phone: Option<String>,
     pub logo_url: Option<String>,
+    pub tax_rut: Option<String>,
+    pub razon_social: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,10 +172,26 @@ pub async fn register(
         return Err(ApiError::validation("El nombre completo es obligatorio"));
     }
 
+    let now = Utc::now();
+    let email = req.email.trim().to_lowercase();
+    let full_name = req.full_name.trim().to_string();
+    let password_hash = hash_secret(&req.password);
+
+    let user = User {
+        id: Uuid::new_v4(),
+        email: email.clone(),
+        password_hash: Some(password_hash.clone()),
+        google_sub: None,
+        full_name: full_name.clone(),
+        trial_granted_at: Some(now),
+        created_at: now,
+    };
+    let created_user = state.repo.create_user(&user).await?;
+
     let broker = Broker {
         id: Uuid::new_v4(),
-        user_id: req.email.trim().to_lowercase(),
-        full_name: req.full_name.trim().to_string(),
+        user_id: email,
+        full_name,
         agency_name: req
             .agency_name
             .map(|s| s.trim().to_string())
@@ -161,18 +200,38 @@ pub async fn register(
         logo_url: None,
         plan_tier: PlanTier::Free,
         credits_remaining: 3,
-        password_hash: Some(hash_secret(&req.password)),
+        seat_limit: 1,
+        tax_rut: None,
+        razon_social: None,
+        password_hash: Some(password_hash),
         google_sub: None,
-        created_at: Utc::now(),
+        created_at: now,
     };
 
     let created = state.repo.create_broker(&broker).await?;
-    let token = sign_jwt(
+    state
+        .repo
+        .add_workspace_member(&WorkspaceMember {
+            id: Uuid::new_v4(),
+            user_id: created_user.id,
+            broker_id: created.id,
+            role: WorkspaceRole::Owner,
+            created_at: now,
+        })
+        .await?;
+
+    let token = sign_user_jwt(
         created.id,
-        &created.user_id,
+        created_user.id,
+        &created_user.email,
         &state.config.jwt_secret(),
         JWT_TTL_SECS,
     )?;
+
+    let workspaces = vec![WorkspaceSummary {
+        broker: created.clone(),
+        role: WorkspaceRole::Owner,
+    }];
 
     Ok((
         StatusCode::CREATED,
@@ -180,6 +239,7 @@ pub async fn register(
         Json(AuthResponse {
             access_token: token,
             broker: created,
+            workspaces,
         }),
     ))
 }
@@ -188,13 +248,13 @@ pub async fn login(
     State(state): State<AppState>,
     Json(req): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<AuthResponse>), ApiError> {
-    let broker = state
+    let user = state
         .repo
-        .find_broker_by_user_id(&req.email)
+        .find_user_by_email(&req.email)
         .await?
         .ok_or_else(|| ApiError::unauthorized("Credenciales inválidas"))?;
 
-    let valid = broker
+    let valid = user
         .password_hash
         .as_deref()
         .map(|h| verify_secret(&req.password, h))
@@ -204,9 +264,18 @@ pub async fn login(
         return Err(ApiError::unauthorized("Credenciales inválidas"));
     }
 
-    let token = sign_jwt(
-        broker.id,
-        &broker.user_id,
+    let workspaces = state.repo.list_user_workspaces(user.id).await?;
+    let primary = workspaces
+        .first()
+        .map(|w| w.broker.clone())
+        .ok_or_else(|| {
+            ApiError::not_found("No se encontró ninguna corredora asociada a tu cuenta")
+        })?;
+
+    let token = sign_user_jwt(
+        primary.id,
+        user.id,
+        &user.email,
         &state.config.jwt_secret(),
         JWT_TTL_SECS,
     )?;
@@ -215,7 +284,8 @@ pub async fn login(
         no_store_headers(),
         Json(AuthResponse {
             access_token: token,
-            broker,
+            broker: primary,
+            workspaces,
         }),
     ))
 }
@@ -386,8 +456,8 @@ pub async fn google_oauth_callback(
         }
     };
 
-    let broker = match resolve_or_create_google_broker(&state, verified_claims).await {
-        Ok(broker) => broker,
+    let (user, broker) = match resolve_or_create_google_user(&state, verified_claims).await {
+        Ok(pair) => pair,
         Err(OAuthAccountError::PasswordAccountRequiresManualLogin) => {
             return oauth_error_redirect(&base_url, "account_exists_password", secure_cookie);
         }
@@ -400,6 +470,7 @@ pub async fn google_oauth_callback(
     let ticket = generate_token(32);
     let ticket_expires_at = Utc::now().timestamp() + OAUTH_TICKET_TTL_SECS;
     let ticket_record = OAuthTicketRecord {
+        user_id: user.id,
         broker_id: broker.id,
         return_to: record.return_to,
         expires_at_ts: ticket_expires_at,
@@ -463,15 +534,24 @@ pub async fn google_oauth_exchange(
         ));
     }
 
+    let user = state
+        .repo
+        .find_user_by_id(record.user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Usuario no encontrado"))?;
+
     let broker = state
         .repo
         .find_broker_by_id(record.broker_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Corredor no encontrado"))?;
 
-    let access_token = sign_jwt(
+    let workspaces = state.repo.list_user_workspaces(user.id).await?;
+
+    let access_token = sign_user_jwt(
         broker.id,
-        &broker.user_id,
+        user.id,
+        &user.email,
         &state.config.jwt_secret(),
         JWT_TTL_SECS,
     )?;
@@ -481,6 +561,7 @@ pub async fn google_oauth_exchange(
         Json(GoogleExchangeResponse {
             access_token,
             broker,
+            workspaces,
             return_to: sanitize_return_to(Some(&record.return_to)),
         }),
     ))
@@ -491,44 +572,47 @@ enum OAuthAccountError {
     Storage(DomainError),
 }
 
-async fn resolve_or_create_google_broker(
+async fn resolve_or_create_google_user(
     state: &AppState,
     claims: GoogleIdClaims,
-) -> Result<Broker, OAuthAccountError> {
+) -> Result<(User, Broker), OAuthAccountError> {
     // 1. Primary lookup by immutable Google `sub` identifier.
-    if let Some(existing) = state
+    if let Some(existing_user) = state
         .repo
-        .find_broker_by_google_sub(&claims.sub)
+        .find_user_by_google_sub(&claims.sub)
         .await
         .map_err(OAuthAccountError::Storage)?
     {
-        return Ok(existing);
+        let broker = ensure_user_default_workspace(state, &existing_user).await?;
+        return Ok((existing_user, broker));
     }
 
-    // 2. Existing account with matching email (`user_id`): only auto-link when Google is
-    //    authoritative for the domain (@gmail.com / @googlemail.com or Google Workspace `hd`)
-    //    to prevent pre-hijacking of password-protected accounts on non-Workspace custom domains.
-    if let Some(mut existing) = state
+    // 2. Existing user with matching email: only auto-link when Google is authoritative
+    //    (@gmail.com / @googlemail.com or Google Workspace `hd`) to prevent pre-hijacking.
+    if let Some(mut existing_user) = state
         .repo
-        .find_broker_by_user_id(&claims.email)
+        .find_user_by_email(&claims.email)
         .await
         .map_err(OAuthAccountError::Storage)?
     {
-        if existing.google_sub.is_none() {
-            if existing.password_hash.is_some() && !claims.is_authoritative_email() {
+        if existing_user.google_sub.is_none() {
+            if existing_user.password_hash.is_some() && !claims.is_authoritative_email() {
                 return Err(OAuthAccountError::PasswordAccountRequiresManualLogin);
             }
-            existing.google_sub = Some(claims.sub);
-            return state
+            existing_user.google_sub = Some(claims.sub);
+            let updated_user = state
                 .repo
-                .update_broker(&existing)
+                .update_user(&existing_user)
                 .await
-                .map_err(OAuthAccountError::Storage);
+                .map_err(OAuthAccountError::Storage)?;
+            let broker = ensure_user_default_workspace(state, &updated_user).await?;
+            return Ok((updated_user, broker));
         }
         return Err(OAuthAccountError::PasswordAccountRequiresManualLogin);
     }
 
-    // 3. New broker account with 3-evaluation free trial (Spec 00 §1.1 & FOUNDATION.md).
+    // 3. New personal user + default workspace with 1x 3-evaluation free trial.
+    let now = Utc::now();
     let fallback_name = claims
         .email
         .split('@')
@@ -540,25 +624,110 @@ async fn resolve_or_create_google_broker(
         .filter(|n| !n.trim().is_empty())
         .unwrap_or(fallback_name);
 
+    let new_user = User {
+        id: Uuid::new_v4(),
+        email: claims.email.trim().to_lowercase(),
+        password_hash: None,
+        google_sub: Some(claims.sub),
+        full_name: full_name.clone(),
+        trial_granted_at: Some(now),
+        created_at: now,
+    };
+    let created_user = state
+        .repo
+        .create_user(&new_user)
+        .await
+        .map_err(OAuthAccountError::Storage)?;
+
     let new_broker = Broker {
         id: Uuid::new_v4(),
-        user_id: claims.email,
+        user_id: created_user.email.clone(),
         full_name,
         agency_name: None,
         whatsapp_phone: String::new(),
         logo_url: None,
         plan_tier: PlanTier::Free,
         credits_remaining: 3,
+        seat_limit: 1,
+        tax_rut: None,
+        razon_social: None,
         password_hash: None,
-        google_sub: Some(claims.sub),
-        created_at: Utc::now(),
+        google_sub: created_user.google_sub.clone(),
+        created_at: now,
     };
-
-    state
+    let created_broker = state
         .repo
         .create_broker(&new_broker)
         .await
-        .map_err(OAuthAccountError::Storage)
+        .map_err(OAuthAccountError::Storage)?;
+
+    state
+        .repo
+        .add_workspace_member(&WorkspaceMember {
+            id: Uuid::new_v4(),
+            user_id: created_user.id,
+            broker_id: created_broker.id,
+            role: WorkspaceRole::Owner,
+            created_at: now,
+        })
+        .await
+        .map_err(OAuthAccountError::Storage)?;
+
+    Ok((created_user, created_broker))
+}
+
+async fn ensure_user_default_workspace(
+    state: &AppState,
+    user: &User,
+) -> Result<Broker, OAuthAccountError> {
+    let workspaces = state
+        .repo
+        .list_user_workspaces(user.id)
+        .await
+        .map_err(OAuthAccountError::Storage)?;
+    if let Some(first) = workspaces.into_iter().next() {
+        return Ok(first.broker);
+    }
+
+    let now = Utc::now();
+    let credits = if user.trial_granted_at.is_some() {
+        0
+    } else {
+        3
+    };
+    let new_broker = Broker {
+        id: Uuid::new_v4(),
+        user_id: user.email.clone(),
+        full_name: user.full_name.clone(),
+        agency_name: None,
+        whatsapp_phone: String::new(),
+        logo_url: None,
+        plan_tier: PlanTier::Free,
+        credits_remaining: credits,
+        seat_limit: 1,
+        tax_rut: None,
+        razon_social: None,
+        password_hash: None,
+        google_sub: None,
+        created_at: now,
+    };
+    let created_broker = state
+        .repo
+        .create_broker(&new_broker)
+        .await
+        .map_err(OAuthAccountError::Storage)?;
+    state
+        .repo
+        .add_workspace_member(&WorkspaceMember {
+            id: Uuid::new_v4(),
+            user_id: user.id,
+            broker_id: created_broker.id,
+            role: WorkspaceRole::Owner,
+            created_at: now,
+        })
+        .await
+        .map_err(OAuthAccountError::Storage)?;
+    Ok(created_broker)
 }
 
 fn sanitize_return_to(raw: Option<&str>) -> String {
@@ -622,6 +791,120 @@ fn oauth_redirect_with_cleared_cookie(target_url: &str, secure_cookie: bool) -> 
     (StatusCode::FOUND, headers).into_response()
 }
 
+/// Lists all companies/workspaces accessible to the authenticated personal user.
+pub async fn list_workspaces(
+    auth: AuthBroker,
+    State(state): State<AppState>,
+) -> Result<Json<WorkspacesListResponse>, ApiError> {
+    let workspaces = if let Some(uid) = auth.auth_user_id {
+        state.repo.list_user_workspaces(uid).await?
+    } else if let Some(broker) = state.repo.find_broker_by_id(auth.broker_id).await? {
+        vec![WorkspaceSummary {
+            broker,
+            role: auth.role,
+        }]
+    } else {
+        vec![]
+    };
+
+    Ok(Json(WorkspacesListResponse {
+        active_workspace_id: auth.broker_id,
+        workspaces,
+    }))
+}
+
+/// Creates a new company/workspace under the authenticated personal user.
+/// Anti-abuse rule: the 3-credit free trial is granted once per User (`trial_granted_at`);
+/// additional companies start with `0` credits and activate via a monthly plan or Pack Prepago.
+pub async fn create_workspace(
+    auth: AuthBroker,
+    State(state): State<AppState>,
+    Json(req): Json<CreateWorkspaceRequest>,
+) -> Result<(StatusCode, Json<WorkspaceSummary>), ApiError> {
+    let agency_name = req.agency_name.trim().to_string();
+    if agency_name.is_empty() {
+        return Err(ApiError::validation(
+            "El nombre de la corredora o empresa es obligatorio",
+        ));
+    }
+
+    let formatted_rut = match req
+        .tax_rut
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(Rut::parse(raw)?.to_string()),
+        None => None,
+    };
+
+    let uid = auth
+        .auth_user_id
+        .ok_or_else(|| ApiError::unauthorized("Inicia sesión nuevamente para crear una empresa"))?;
+    let mut user = state
+        .repo
+        .find_user_by_id(uid)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Usuario no encontrado"))?;
+
+    let now = Utc::now();
+    let initial_credits = if user.trial_granted_at.is_some() {
+        0
+    } else {
+        user.trial_granted_at = Some(now);
+        let _ = state.repo.update_user(&user).await?;
+        3
+    };
+
+    let full_name = req
+        .full_name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| user.full_name.clone());
+
+    let razon_social = req
+        .razon_social
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let new_broker = Broker {
+        id: Uuid::new_v4(),
+        user_id: user.email.clone(),
+        full_name,
+        agency_name: Some(agency_name),
+        whatsapp_phone: req.whatsapp_phone.trim().to_string(),
+        logo_url: None,
+        plan_tier: PlanTier::Free,
+        credits_remaining: initial_credits,
+        seat_limit: 1,
+        tax_rut: formatted_rut,
+        razon_social,
+        password_hash: None,
+        google_sub: None,
+        created_at: now,
+    };
+
+    let created = state.repo.create_broker(&new_broker).await?;
+    state
+        .repo
+        .add_workspace_member(&WorkspaceMember {
+            id: Uuid::new_v4(),
+            user_id: user.id,
+            broker_id: created.id,
+            role: WorkspaceRole::Owner,
+            created_at: now,
+        })
+        .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(WorkspaceSummary {
+            broker: created,
+            role: WorkspaceRole::Owner,
+        }),
+    ))
+}
+
 pub async fn get_me(
     auth: AuthBroker,
     State(state): State<AppState>,
@@ -639,6 +922,12 @@ pub async fn patch_me(
     State(state): State<AppState>,
     Json(req): Json<UpdateBrokerRequest>,
 ) -> Result<Json<Broker>, ApiError> {
+    if auth.role == WorkspaceRole::Agent {
+        return Err(ApiError::forbidden(
+            "Solo el dueño o administrador puede editar la configuración de esta corredora",
+        ));
+    }
+
     let mut broker = state
         .repo
         .find_broker_by_id(auth.broker_id)
@@ -662,6 +951,20 @@ pub async fn patch_me(
     }
     if req.logo_url.is_some() {
         broker.logo_url = req.logo_url;
+    }
+    if let Some(raw_rut) = req.tax_rut {
+        let trimmed = raw_rut.trim();
+        broker.tax_rut = if trimmed.is_empty() {
+            None
+        } else {
+            Some(Rut::parse(trimmed)?.to_string())
+        };
+    }
+    if req.razon_social.is_some() {
+        broker.razon_social = req
+            .razon_social
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
     }
 
     let updated = state.repo.update_broker(&broker).await?;

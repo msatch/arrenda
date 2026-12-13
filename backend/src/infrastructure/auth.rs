@@ -34,24 +34,62 @@ pub struct JwtClaims {
     pub aud: String,
     pub sub: Uuid,
     pub user_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<Uuid>,
     pub jti: String,
     pub iat: i64,
     pub exp: i64,
 }
 
-/// Signs a broker-scoped HS256 JWT valid for `ttl_seconds`.
+/// Signs a broker-scoped HS256 JWT valid for `ttl_seconds` (legacy helper without `uid`).
 pub fn sign_jwt(
     broker_id: Uuid,
     user_id: &str,
     secret: &str,
     ttl_seconds: i64,
 ) -> Result<String, DomainError> {
-    sign_jwt_for_audience(broker_id, user_id, JWT_AUD_BROKER, secret, ttl_seconds)
+    sign_jwt_with_uid(
+        broker_id,
+        None,
+        user_id,
+        JWT_AUD_BROKER,
+        secret,
+        ttl_seconds,
+    )
+}
+
+/// Signs a user-authenticated HS256 JWT carrying both `uid` (`users.id`) and default `sub` (`broker_id`).
+pub fn sign_user_jwt(
+    default_broker_id: Uuid,
+    auth_user_id: Uuid,
+    email: &str,
+    secret: &str,
+    ttl_seconds: i64,
+) -> Result<String, DomainError> {
+    sign_jwt_with_uid(
+        default_broker_id,
+        Some(auth_user_id),
+        email,
+        JWT_AUD_BROKER,
+        secret,
+        ttl_seconds,
+    )
 }
 
 /// Signs an HS256 JWT scoped to an explicit `audience` (`aud`) claim.
 pub fn sign_jwt_for_audience(
     subject_id: Uuid,
+    user_id: &str,
+    audience: &str,
+    secret: &str,
+    ttl_seconds: i64,
+) -> Result<String, DomainError> {
+    sign_jwt_with_uid(subject_id, None, user_id, audience, secret, ttl_seconds)
+}
+
+fn sign_jwt_with_uid(
+    subject_id: Uuid,
+    uid: Option<Uuid>,
     user_id: &str,
     audience: &str,
     secret: &str,
@@ -74,6 +112,7 @@ pub fn sign_jwt_for_audience(
         aud: audience.to_string(),
         sub: subject_id,
         user_id: user_id.to_string(),
+        uid,
         jti: Uuid::new_v4().to_string(),
         iat: now,
         exp: now + ttl_seconds,
@@ -317,6 +356,7 @@ mod tests {
                 aud: JWT_AUD_BROKER.to_string(),
                 sub: Uuid::new_v4(),
                 user_id: "attacker@arrenda.cl".to_string(),
+                uid: None,
                 jti: "jti-1".to_string(),
                 iat: Utc::now().timestamp(),
                 exp: Utc::now().timestamp() + 3600,

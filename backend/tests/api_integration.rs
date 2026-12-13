@@ -1058,3 +1058,410 @@ async fn google_oauth_pkce_csrf_ticket_exchange_and_prehijack_protection() {
         .unwrap()
         .contains("/login?oauth_error=account_exists_password"));
 }
+
+#[tokio::test]
+async fn multi_company_workspaces_isolation_and_single_trial_guardrail() {
+    let app = build_test_app();
+
+    // 1. Register personal user -> receives 1st default workspace with 3 free credits
+    let (reg_status, reg_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "multiempresa@corredora.cl",
+            "password": "Password123!",
+            "full_name": "Diego Morales",
+            "agency_name": "Morales Propiedades",
+            "whatsapp_phone": "+56988887777"
+        })),
+    )
+    .await;
+    assert_eq!(reg_status, StatusCode::CREATED);
+    let jwt = reg_body["access_token"].as_str().unwrap().to_string();
+    let ws1_id = reg_body["broker"]["id"].as_str().unwrap().to_string();
+    assert_eq!(reg_body["broker"]["credits_remaining"], 3);
+    assert_eq!(reg_body["workspaces"].as_array().unwrap().len(), 1);
+
+    // 2. Reject invalid Chilean RUT when creating a 2nd company
+    let (bad_rut_status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/workspaces",
+        Some(&jwt),
+        Some(json!({
+            "agency_name": "Inversiones Sur SpA",
+            "whatsapp_phone": "+56977776666",
+            "tax_rut": "76.123.456-9"
+        })),
+    )
+    .await;
+    assert_eq!(bad_rut_status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // 3. Create 2nd company with valid Chilean RUT -> must start with 0 credits (anti-trial-farming!)
+    let (ws2_status, ws2_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/workspaces",
+        Some(&jwt),
+        Some(json!({
+            "agency_name": "Inversiones Sur SpA",
+            "whatsapp_phone": "+56977776666",
+            "tax_rut": "12345678-5",
+            "razon_social": "Inversiones Sur SpA"
+        })),
+    )
+    .await;
+    assert_eq!(ws2_status, StatusCode::CREATED);
+    let ws2_id = ws2_body["broker"]["id"].as_str().unwrap().to_string();
+    assert_ne!(ws1_id, ws2_id);
+    assert_eq!(ws2_body["role"], "owner");
+    assert_eq!(ws2_body["broker"]["credits_remaining"], 0);
+    assert_eq!(ws2_body["broker"]["tax_rut"], "12.345.678-5");
+    assert_eq!(ws2_body["broker"]["agency_name"], "Inversiones Sur SpA");
+
+    // 4. Listing workspaces returns both companies
+    let (list_status, list_body) =
+        send_json(&app, Method::GET, "/api/v1/workspaces", Some(&jwt), None).await;
+    assert_eq!(list_status, StatusCode::OK);
+    assert_eq!(list_body["workspaces"].as_array().unwrap().len(), 2);
+
+    // 5. Create a property in Company 1 (default) and another in Company 2 (via X-Workspace-Id)
+    let (p1_status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/properties",
+        Some(&jwt),
+        Some(json!({
+            "title": "Depto Providencia Empresa 1",
+            "comuna": "Providencia",
+            "rent_amount": 650000,
+            "rent_currency": "CLP"
+        })),
+    )
+    .await;
+    assert_eq!(p1_status, StatusCode::CREATED);
+
+    let p2_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/properties")
+        .header("authorization", format!("Bearer {jwt}"))
+        .header("x-workspace-id", &ws2_id)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&json!({
+                "title": "Casa Puerto Varas Empresa 2",
+                "comuna": "Puerto Varas",
+                "rent_amount": 1200000,
+                "rent_currency": "CLP"
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let p2_resp = app.clone().oneshot(p2_req).await.unwrap();
+    assert_eq!(p2_resp.status(), StatusCode::CREATED);
+
+    // 6. Verify strict isolation between Company 1 and Company 2
+    let (_, ws1_props) = send_json(&app, Method::GET, "/api/v1/properties", Some(&jwt), None).await;
+    assert_eq!(ws1_props["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ws1_props["items"][0]["title"],
+        "Depto Providencia Empresa 1"
+    );
+
+    let ws2_props_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/properties")
+                .header("authorization", format!("Bearer {jwt}"))
+                .header("x-workspace-id", &ws2_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ws2_props_resp.status(), StatusCode::OK);
+    let ws2_props_bytes = axum::body::to_bytes(ws2_props_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let ws2_props: Value = serde_json::from_slice(&ws2_props_bytes).unwrap();
+    assert_eq!(ws2_props["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ws2_props["items"][0]["title"],
+        "Casa Puerto Varas Empresa 2"
+    );
+
+    // 7. Cross-tenant protection: another user trying X-Workspace-Id of ws2 gets 403 Forbidden
+    let (_, other_reg) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "otro@corredora.cl",
+            "password": "Password123!",
+            "full_name": "Otro Corredor",
+            "whatsapp_phone": "+56955554444"
+        })),
+    )
+    .await;
+    let other_jwt = other_reg["access_token"].as_str().unwrap();
+
+    let forbidden_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/properties")
+                .header("authorization", format!("Bearer {other_jwt}"))
+                .header("x-workspace-id", &ws2_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden_resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn team_seats_invitations_rbac_and_revocation() {
+    let app = build_test_app();
+
+    // 1. Register owner on Free plan (seat_limit = 1)
+    let (_, owner_reg) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "dueno@corredorapro.cl",
+            "password": "Password123!",
+            "full_name": "Camila Dueña",
+            "agency_name": "Corredora Pro SpA",
+            "whatsapp_phone": "+56911110000"
+        })),
+    )
+    .await;
+    let owner_jwt = owner_reg["access_token"].as_str().unwrap().to_string();
+    let ws_id = owner_reg["broker"]["id"].as_str().unwrap().to_string();
+
+    // 2. Attempting to invite on Free plan (seat_limit = 1) must fail with 402 PaymentRequired
+    let (limit_status, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/workspaces/invites",
+        Some(&owner_jwt),
+        Some(json!({
+            "email": "agente1@corredorapro.cl",
+            "role": "agent"
+        })),
+    )
+    .await;
+    assert_eq!(limit_status, StatusCode::PAYMENT_REQUIRED);
+
+    // 3. Upgrade workspace to Plan Pro via signed Mercado Pago webhook -> unlocks seat_limit = 3
+    let webhook_payload = serde_json::to_vec(&json!({
+        "event_id": "evt-pro-team-001",
+        "broker_id": ws_id,
+        "plan_tier": "pro",
+        "status": "approved"
+    }))
+    .unwrap();
+    let sig = compute_webhook_signature("test-webhook-secret", &webhook_payload).unwrap();
+    let wh_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/billing/webhooks/mercadopago")
+                .header("content-type", "application/json")
+                .header("x-webhook-signature", sig)
+                .body(Body::from(webhook_payload))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wh_resp.status(), StatusCode::OK);
+
+    // 4. Owner invites an agent -> succeeds with 201 Created + invite_url
+    let (inv_status, inv_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/workspaces/invites",
+        Some(&owner_jwt),
+        Some(json!({
+            "email": "agente1@corredorapro.cl",
+            "role": "agent"
+        })),
+    )
+    .await;
+    assert_eq!(inv_status, StatusCode::CREATED);
+    let token = inv_body["invite"]["token"].as_str().unwrap().to_string();
+    assert!(inv_body["invite_url"]
+        .as_str()
+        .unwrap()
+        .ends_with(&format!("/invitacion/{token}")));
+
+    // Public preview shows workspace name and invited role
+    let (prev_status, prev_body) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/v1/public/invites/{token}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(prev_status, StatusCode::OK);
+    assert_eq!(prev_body["workspace_name"], "Corredora Pro SpA");
+    assert_eq!(prev_body["role"], "agent");
+    assert_eq!(prev_body["accepted"], false);
+
+    // 5. Agent registers their own personal account and accepts the invitation
+    let (_, agent_reg) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "agente1@corredorapro.cl",
+            "password": "Password123!",
+            "full_name": "Matías Agente",
+            "whatsapp_phone": "+56922220000"
+        })),
+    )
+    .await;
+    let agent_jwt = agent_reg["access_token"].as_str().unwrap().to_string();
+
+    let (acc_status, acc_body) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/invites/{token}/accept"),
+        Some(&agent_jwt),
+        None,
+    )
+    .await;
+    assert_eq!(acc_status, StatusCode::OK);
+    assert_eq!(acc_body["broker"]["id"], ws_id);
+    assert_eq!(acc_body["role"], "agent");
+
+    // 6. Agent can list/create properties in Corredora Pro SpA using X-Workspace-Id
+    let agent_prop_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/properties")
+                .header("authorization", format!("Bearer {agent_jwt}"))
+                .header("x-workspace-id", &ws_id)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "title": "Depto Ñuñoa por Agente",
+                        "comuna": "Ñuñoa",
+                        "rent_amount": 580000,
+                        "rent_currency": "CLP"
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(agent_prop_resp.status(), StatusCode::CREATED);
+
+    // 7. RBAC: Agent CANNOT edit company branding or initiate billing checkout -> 403 Forbidden
+    let agent_patch_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::PATCH)
+                .uri("/api/v1/brokers/me")
+                .header("authorization", format!("Bearer {agent_jwt}"))
+                .header("x-workspace-id", &ws_id)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({ "agency_name": "Hackeada" })).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(agent_patch_resp.status(), StatusCode::FORBIDDEN);
+
+    let agent_billing_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/billing/checkout")
+                .header("authorization", format!("Bearer {agent_jwt}"))
+                .header("x-workspace-id", &ws_id)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "plan_tier": "prepago",
+                        "provider": "flow"
+                    }))
+                    .unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(agent_billing_resp.status(), StatusCode::FORBIDDEN);
+
+    // 8. Owner lists team (2 members, seat_limit = 3), then removes Agent -> instant revocation
+    let (team_status, team_body) = send_json(
+        &app,
+        Method::GET,
+        "/api/v1/workspaces/members",
+        Some(&owner_jwt),
+        None,
+    )
+    .await;
+    assert_eq!(team_status, StatusCode::OK);
+    assert_eq!(team_body["seat_limit"], 3);
+    assert_eq!(team_body["seats_used"], 2);
+    let agent_user_id = team_body["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["email"] == "agente1@corredorapro.cl")
+        .unwrap()["user_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let del_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!("/api/v1/workspaces/members/{agent_user_id}"))
+                .header("authorization", format!("Bearer {owner_jwt}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    // Agent's very next request to Corredora Pro SpA is immediately blocked (403 Forbidden)
+    let revoked_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/properties")
+                .header("authorization", format!("Bearer {agent_jwt}"))
+                .header("x-workspace-id", &ws_id)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoked_resp.status(), StatusCode::FORBIDDEN);
+}

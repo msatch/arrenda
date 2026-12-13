@@ -11,6 +11,75 @@ pub enum PlanTier {
     Prepago,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceRole {
+    Owner,
+    Admin,
+    Agent,
+}
+
+/// Personal user identity (1 login -> N companies/workspaces).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct User {
+    pub id: Uuid,
+    pub email: String,
+    #[serde(skip_serializing, default)]
+    pub password_hash: Option<String>,
+    #[serde(skip_serializing, default)]
+    pub google_sub: Option<String>,
+    pub full_name: String,
+    pub trial_granted_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Many-to-many membership linking a personal `User` to a commercial `Broker` workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceMember {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub broker_id: Uuid,
+    pub role: WorkspaceRole,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Summary returned when listing a user's companies/workspaces.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSummary {
+    pub broker: Broker,
+    pub role: WorkspaceRole,
+}
+
+/// Enriched team member detail joining `workspace_members` with `users`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceMemberDetail {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub broker_id: Uuid,
+    pub email: String,
+    pub full_name: String,
+    pub role: WorkspaceRole,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Pending or accepted invitation to join a company/workspace team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceInvite {
+    pub id: Uuid,
+    pub broker_id: Uuid,
+    pub email: String,
+    pub role: WorkspaceRole,
+    pub token: String,
+    pub invited_by: Uuid,
+    pub expires_at: DateTime<Utc>,
+    pub accepted_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+fn default_seat_limit() -> i32 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Broker {
     pub id: Uuid,
@@ -21,6 +90,12 @@ pub struct Broker {
     pub logo_url: Option<String>,
     pub plan_tier: PlanTier,
     pub credits_remaining: i32,
+    #[serde(default = "default_seat_limit")]
+    pub seat_limit: i32,
+    #[serde(default)]
+    pub tax_rut: Option<String>,
+    #[serde(default)]
+    pub razon_social: Option<String>,
     #[serde(skip_serializing, default)]
     pub password_hash: Option<String>,
     #[serde(skip_serializing, default)]

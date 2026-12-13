@@ -7,14 +7,15 @@
 
 ## 1. Authentication & Authorization Model (V1)
 
-### 1.1 Broker Routes (`/api/v1/brokers/*`, `/api/v1/properties/*`, `/api/v1/applications/*`, `/api/v1/fichas/*`)
-- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/prod/auth/jwt-secret` (SSM `SecureString`, env `AUTH_JWT_SECRET` / `JWT_SECRET`), 24-hour TTL (`Cache-Control: no-store`).
+### 1.1 Broker & Workspace Routes (`/api/v1/workspaces`, `/api/v1/brokers/*`, `/api/v1/properties/*`, `/api/v1/applications/*`, `/api/v1/fichas/*`)
+- **Mechanism:** `Authorization: Bearer <jwt>` signed with HS256 using `/arrenda/prod/auth/jwt-secret` (SSM `SecureString`, env `AUTH_JWT_SECRET` / `JWT_SECRET`), 24-hour TTL (`Cache-Control: no-store`), plus optional **`X-Workspace-Id: <broker_id>`** header to select the active company/workspace.
 - **JWT Claims (RFC 8725 Hardened):**
   ```json
   {
     "iss": "arrenda-api",
     "aud": "arrenda-broker",
-    "sub": "broker-uuid",
+    "sub": "default-broker-uuid",
+    "uid": "personal-user-uuid",
     "user_id": "email-or-external-id",
     "jti": "token-uuid-v4",
     "exp": 1765400000,
@@ -22,14 +23,14 @@
   }
   ```
   *(Note: Landlord PIN-unlocked Ficha `view_token` JWTs use `aud: "arrenda-ficha-view"`, enforcing strict cross-audience isolation against broker routes.)*
-- **Tenant Isolation:** Every authenticated query derives `broker_id` strictly from `claims.sub` (never trusted from request body/query). Accessing another broker's resource returns `404 Not Found` (avoiding existence leaks).
+- **Tenant Isolation & Membership Enforcement:** Every authenticated query resolves `broker_id` from `X-Workspace-Id` (or `claims.sub`) and verifies active membership in `workspace_members(user_id, broker_id)` (returning `403 Forbidden` if the user is not a member). Accessing another workspace's resource returns `404 Not Found` (avoiding existence leaks).
 - **Auth Endpoints (Email/Password + Google OAuth 2.0 / OIDC + PKCE):**
   - `GET /api/v1/auth/providers` — Returns `{ "google_enabled": boolean }` (`Cache-Control: no-store`).
-  - `POST /api/v1/auth/register` — Creates a `brokers` row (`plan_tier = 'free'`, `credits_remaining = 3`) and returns `{ "access_token": "...", "broker": Broker }`.
-  - `POST /api/v1/auth/login` — Authenticates by `email` (`user_id`) + salted SHA-256 password hash and returns `{ "access_token": "...", "broker": Broker }`.
+  - `POST /api/v1/auth/register` — Creates a personal `users` row (`trial_granted_at = NOW()`), a default `brokers` workspace (`plan_tier = 'free'`, `credits_remaining = 3`, `seat_limit = 1`), and `workspace_members (role = 'owner')`, returning `{ "access_token": "...", "broker": Broker, "workspaces": WorkspaceSummary[] }`.
+  - `POST /api/v1/auth/login` — Authenticates by `email` + salted SHA-256 password hash on `users` and returns `{ "access_token": "...", "broker": Broker, "workspaces": WorkspaceSummary[] }`.
   - `GET /api/v1/auth/google/start?return_to=/dashboard` — Sanitizes `return_to`, stores 10-minute PKCE `S256` `code_verifier` + OIDC `nonce` + browser-binding hash in DynamoDB (`OAUTH_STATE#<state>`), sets an `HttpOnly; SameSite=Lax; Secure` binding cookie (`arrenda_oauth_binding`), and returns `302 Found` to `https://accounts.google.com/o/oauth2/v2/auth`.
-  - `GET /api/v1/auth/google/callback?code=...&state=...` — Burns the single-use `OAUTH_STATE#<state>`, validates the `HttpOnly` binding cookie (Login CSRF defense), exchanges `code` + `code_verifier` at `https://oauth2.googleapis.com/token`, cryptographically verifies Google's RS256 `id_token` against `https://www.googleapis.com/oauth2/v3/certs` (`alg`, `kid`, `iss`, `aud`, `exp`, `iat`, `nonce`, `email_verified`), safely links/creates the `Broker` by Google `sub` (preventing pre-hijacking of password accounts on non-Workspace custom domains), and redirects `302 Found` to `/auth/google/callback?ticket=<60s-single-use-ticket>` (never exposing JWTs in URLs).
-  - `POST /api/v1/auth/google/exchange` — Atomically burns `OAUTH_TICKET#<ticket>` and returns `{ "access_token": "...", "broker": Broker, "return_to": "/dashboard" }` (`Cache-Control: no-store`).
+  - `GET /api/v1/auth/google/callback?code=...&state=...` — Burns the single-use `OAUTH_STATE#<state>`, validates the `HttpOnly` binding cookie (Login CSRF defense), exchanges `code` + `code_verifier` at `https://oauth2.googleapis.com/token`, cryptographically verifies Google's RS256 `id_token` against `https://www.googleapis.com/oauth2/v3/certs` (`alg`, `kid`, `iss`, `aud`, `exp`, `iat`, `nonce`, `email_verified`), safely links/creates the personal `User` + default `Broker` workspace by Google `sub` (preventing pre-hijacking of password accounts on non-Workspace custom domains), and redirects `302 Found` to `/auth/google/callback?ticket=<60s-single-use-ticket>` (never exposing JWTs in URLs).
+  - `POST /api/v1/auth/google/exchange` — Atomically burns `OAUTH_TICKET#<ticket>` and returns `{ "access_token": "...", "broker": Broker, "workspaces": WorkspaceSummary[], "return_to": "/dashboard" }` (`Cache-Control: no-store`).
 
 ### 1.2 Public Token-Gated Routes (No Broker JWT)
 - `GET /api/v1/public/branding/:broker_id/:filename` — Validates `filename` (`logo.png` | `logo.jpg` | `logo.webp`) and returns a `307 Temporary Redirect` to a short-lived presigned S3 GET URL in `fichas` bucket.
@@ -59,9 +60,17 @@
   }
   ```
 
-### 2.2 Brokers (Module 1)
+### 2.2 Workspaces, Team Seats & Brokers (Multi-Company Profiles + Plan Pro + Module 1)
+- `GET /api/v1/workspaces` → `200 OK` `{ "active_workspace_id": "uuid", "workspaces": WorkspaceSummary[] }`
+- `POST /api/v1/workspaces` → `201 Created` (`WorkspaceSummary`) — Creates an additional company/workspace under the authenticated user (`0` credits when `trial_granted_at` is already set; validates optional Chilean `tax_rut` via Modulo-11).
+- `GET /api/v1/workspaces/members` → `200 OK` (`TeamSummaryResponse`: `seat_limit`, `seats_used`, `current_role`, `members`, `pending_invites`).
+- `POST /api/v1/workspaces/invites` → `201 Created` `{ "invite": WorkspaceInvite, "invite_url": "..." }` — Creates a 7-day team invitation (`owner` can invite `admin` or `agent`; `admin` can invite `agent`; enforces `seats_used < seat_limit`, returning `402 PaymentRequired` when at limit).
+- `DELETE /api/v1/workspaces/invites/:invite_id` → `204 No Content` — Revokes a pending invitation (`owner`/`admin`).
+- `DELETE /api/v1/workspaces/members/:user_id` → `204 No Content` — Removes a member with immediate Ley 21.719 access revocation (`owner` cannot be removed).
+- `GET /api/v1/public/invites/:token` → `200 OK` (`PublicInvitePreview` — no JWT required).
+- `POST /api/v1/invites/:token/accept` → `200 OK` (`WorkspaceSummary` — requires personal user JWT, adds membership and marks invite accepted).
 - `GET /api/v1/brokers/me` → `200 OK` (`Broker`)
-- `PATCH /api/v1/brokers/me` → `200 OK` (`Broker`) — Updates `full_name`, `agency_name`, `whatsapp_phone`, `logo_url`.
+- `PATCH /api/v1/brokers/me` → `200 OK` (`Broker`) — Updates `full_name`, `agency_name`, `whatsapp_phone`, `logo_url`, `tax_rut` (Mod-11 validated), `razon_social` (requires `owner` or `admin` role).
 - `POST /api/v1/brokers/me/logo-upload` → `200 OK` `{ "upload_url": "...", "logo_url": "...", "expires_in_seconds": 300 }`
 
 ### 2.3 Properties (Module 1)

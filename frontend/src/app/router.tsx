@@ -2,6 +2,7 @@ import { Navigate, createBrowserRouter, type RouteObject } from 'react-router-do
 import { RequireBrokerAuth } from './auth';
 import { BrokerLayout } from '../shared/components/BrokerLayout';
 import { PublicFlowLayout } from '../shared/components/PublicFlowLayout';
+import { AcceptInvitePage } from '../features/broker/AcceptInvitePage';
 import { AuthPage } from '../features/broker/AuthPage';
 import { GoogleCallbackPage } from '../features/broker/GoogleCallbackPage';
 import { BillingPage } from '../features/broker/BillingPage';
@@ -12,6 +13,7 @@ import { CreatePropertyPage } from '../features/broker/CreatePropertyPage';
 import { PropertyDetailPage } from '../features/broker/PropertyDetailPage';
 import { ApplicationReviewPage } from '../features/broker/ApplicationReviewPage';
 import { CandidateComparisonPage } from '../features/broker/CandidateComparisonPage';
+import { TeamPage } from '../features/broker/TeamPage';
 import { RentCalculatorPage } from '../features/calculator/RentCalculatorPage';
 import { PropertyIntakePage } from '../features/applicant/PropertyIntakePage';
 import { ResumeApplicationPage } from '../features/applicant/ResumeApplicationPage';
@@ -42,6 +44,7 @@ export const routes: RouteObject[] = [
         element: <BrokerLayout />,
         children: [
           { path: '/dashboard', element: <DashboardPage /> },
+          { path: '/dashboard/equipo', element: <TeamPage /> },
           { path: '/dashboard/perfil', element: <BrokerProfilePage /> },
           { path: '/dashboard/planes', element: <BillingPage /> },
           { path: '/dashboard/properties/new', element: <CreatePropertyPage /> },
@@ -66,6 +69,7 @@ export const routes: RouteObject[] = [
       { path: '/delegate/:delegateToken', element: <DelegateUploadPage /> },
       { path: '/ficha/:shareToken', element: <FichaViewPage /> },
       { path: '/calculadora', element: <RentCalculatorPage /> },
+      { path: '/invitacion/:token', element: <AcceptInvitePage /> },
       { path: '/checkout/:provider/:checkoutId', element: <CheckoutStatusPage /> },
     ],
   },

@@ -237,17 +237,22 @@ To ship fast as a solo developer and avoid building a bloated product, V1 delibe
 ### Value-Based Positioning
 A single residential rental commission in Chile is typically **50% of one month's rent** (~\$250.000–\$600.000 CLP per side). If the tool saves a broker 4–6 hours per listing, helps them close 1 extra rental faster, or prevents 1 bad tenant, paying **\$35.000–\$70.000 CLP/month** is a no-brainer.
 
-### Proposed Pricing Tiers (Chile Launch)
-- **Prueba Gratis (No credit card):** **3 full candidate evaluations** so a broker can test the product on a real rental listing and send a real *Ficha* to a landlord before paying a peso.
+### Account, Profiles & Multi-Company Billing Model
+- **1 Personal Login → N Companies (Workspaces):** Every person registers once (`users` via email/password or Google) and accesses a single unified panel. A user can create and switch between multiple companies/brokerages (`brokers` / workspaces) AND belong to team brokerages via `workspace_members` (`owner` | `admin` | `agent`).
+- **Billing & Data Isolation per Company:** Subscriptions, credit balances, branding (logo, WhatsApp, Ficha header), SII tax metadata (`tax_rut`, `razon_social`), properties, and applicant PII (Ley 21.719) are strictly isolated per company/workspace.
+- **Anti-Abuse Free Trial Guardrail:** The 3-evaluation **Prueba Gratis** is granted **once per personal User** (on their auto-created default workspace). Additional companies created under the same user start with `0` credits and activate via a monthly plan or a low-friction **Pack Prepago ($19.900 CLP / 5 credits / 6 months)** — ideal for secondary or low-volume companies.
+
+### Proposed Pricing Tiers (Chile Launch — Per Company / Workspace)
+- **Prueba Gratis (No credit card, 1x per user):** **3 full candidate evaluations** on the user's initial workspace so a broker can test the product on a real rental listing and send a real *Ficha* to a landlord before paying a peso.
 - **Plan Independiente — \$34.900 CLP/mes (~1 UF / ~\$37 USD):**
-  - Unlimited active property links & pre-qualifications.
+  - Unlimited active property links & pre-qualifications (1 seat).
   - Up to **15 full AI document evaluations / month**.
   - Custom broker branding on the *Ficha del Postulante*.
 - **Plan Pro / Corredora — \$69.900 CLP/mes (~2 UF / ~\$75 USD):**
   - Up to **50 full AI document evaluations / month**.
-  - Up to 3 team seats + side-by-side comparison + organized ZIP/PDF archive export + custom branding without platform watermark.
-- **Pack Prepago (Low-Volume Option) — \$19.900 CLP:**
-  - 5 evaluations (valid for 6 months) for occasional brokers who only close 1 rental every couple of months.
+  - **Up to 3 team seats** (`+$14.900 CLP/mes` per extra seat) + side-by-side comparison + organized ZIP/PDF archive export + custom branding without platform watermark.
+- **Pack Prepago (Low-Volume & Secondary Company Option) — \$19.900 CLP:**
+  - 5 evaluations (valid for 6 months) for occasional brokers or secondary companies under the same user profile.
 
 ### Math to \$5k–\$10k MRR
 - **\$5,000 MRR:** ~110 Independiente + 15 Pro accounts (125 total paying customers).

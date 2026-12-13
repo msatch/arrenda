@@ -7,6 +7,8 @@
 
 export type PlanTier = 'free' | 'independiente' | 'pro' | 'prepago';
 
+export type WorkspaceRole = 'owner' | 'admin' | 'agent';
+
 export type RentCurrency = 'CLP' | 'UF';
 
 export type AvalPolicy = 'always_required' | 'if_needed' | 'not_required';
@@ -56,7 +58,64 @@ export interface Broker {
   logo_url: string | null;
   plan_tier: PlanTier;
   credits_remaining: number;
+  seat_limit?: number;
+  tax_rut?: string | null;
+  razon_social?: string | null;
   created_at: string;
+}
+
+export interface WorkspaceSummary {
+  broker: Broker;
+  role: WorkspaceRole;
+}
+
+export interface WorkspacesListResponse {
+  active_workspace_id: string;
+  workspaces: WorkspaceSummary[];
+}
+
+export interface WorkspaceMemberDetail {
+  id: string;
+  user_id: string;
+  broker_id: string;
+  email: string;
+  full_name: string;
+  role: WorkspaceRole;
+  created_at: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  broker_id: string;
+  email: string;
+  role: WorkspaceRole;
+  token: string;
+  invited_by: string;
+  expires_at: string;
+  accepted_at: string | null;
+  created_at: string;
+}
+
+export interface TeamSummaryResponse {
+  workspace_id: string;
+  seat_limit: number;
+  seats_used: number;
+  current_role: WorkspaceRole;
+  members: WorkspaceMemberDetail[];
+  pending_invites: WorkspaceInvite[];
+}
+
+export interface CreateInviteResponse {
+  invite: WorkspaceInvite;
+  invite_url: string;
+}
+
+export interface PublicInvitePreview {
+  workspace_name: string;
+  invited_email: string;
+  role: WorkspaceRole;
+  expired: boolean;
+  accepted: boolean;
 }
 
 export interface PropertyRules {
@@ -178,6 +237,7 @@ export interface AuthProvidersResponse {
 export interface GoogleExchangeResponse {
   access_token: string;
   broker: Broker;
+  workspaces?: WorkspaceSummary[];
   return_to: string;
 }
 

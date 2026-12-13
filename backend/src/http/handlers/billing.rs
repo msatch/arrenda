@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::billing::{plan_offer, pricing_catalog, verify_webhook_signature, PlanOffer};
-use crate::domain::entities::PlanTier;
+use crate::domain::entities::{PlanTier, WorkspaceRole};
 use crate::http::auth_extractor::AuthBroker;
 use crate::http::error::ApiError;
 use crate::http::state::AppState;
@@ -78,6 +78,11 @@ pub async fn create_checkout(
     State(state): State<AppState>,
     Json(req): Json<CreateCheckoutRequest>,
 ) -> Result<(StatusCode, Json<CreateCheckoutResponse>), ApiError> {
+    if auth.role != WorkspaceRole::Owner {
+        return Err(ApiError::forbidden(
+            "Solo el dueño de la corredora puede gestionar planes y pagos",
+        ));
+    }
     if req.plan_tier == PlanTier::Free {
         return Err(ApiError::validation(
             "La Prueba Gratis no requiere checkout",

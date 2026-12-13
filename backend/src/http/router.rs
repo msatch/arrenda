@@ -1,5 +1,5 @@
 use axum::extract::State;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
@@ -7,7 +7,7 @@ use tower_http::trace::TraceLayer;
 use crate::application::health_service::HealthStatus;
 use crate::domain::chile::verification::VerificationInput;
 use crate::domain::entities::VerificationCheck;
-use crate::http::handlers::{auth_brokers, billing, fichas, intake, properties, triage};
+use crate::http::handlers::{auth_brokers, billing, fichas, intake, properties, team, triage};
 use crate::http::state::AppState;
 
 /// Builds the full Axum router mounted under `/api/v1` covering all 5 V1 modules (Spec 00).
@@ -39,6 +39,21 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/retention/reconcile",
             post(billing::reconcile_retention),
         )
+        // Workspaces / Companies & Team Seats (Multi-Company Profiles + Plan Pro)
+        .route(
+            "/workspaces",
+            get(auth_brokers::list_workspaces).post(auth_brokers::create_workspace),
+        )
+        .route("/workspaces/members", get(team::list_team))
+        .route("/workspaces/members/:user_id", delete(team::remove_member))
+        .route("/workspaces/invites", post(team::create_invite))
+        .route(
+            "/workspaces/invites/:invite_id",
+            delete(team::revoke_invite),
+        )
+        .route("/invites/:token/accept", post(team::accept_invite))
+        // Public invite preview
+        .route("/public/invites/:token", get(team::get_public_invite))
         // Brokers (Module 1)
         .route(
             "/brokers/me",
