@@ -202,9 +202,9 @@ SQL migrations live in `backend/migrations/` and are managed with `sqlx`.
 ## 7. Branch Protection, Rollback & Cost Guardrails
 
 ### Branch Protection (`main`)
-Configure on `msatch/arrenda` (**Settings → Branches → Branch protection rules**):
-- Require a pull request before merging (no direct pushes to `main`).
-- Require status checks to pass before merging (`Detect changed packages` + any triggered package CI job).
+The following rules apply to `msatch/arrenda`, including administrators.
+- Require a pull request. Zero approving reviews are required so a solo maintainer can merge.
+- Require an up-to-date branch and the GitHub Actions check `CI gate`. It validates change detection and all selected package jobs. See [the testing strategy](TDD.md).
 - Require conversation resolution before merging.
 - Disable force pushes and branch deletions.
 

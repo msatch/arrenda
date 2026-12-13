@@ -8,6 +8,7 @@ import { routes } from '../../app/router';
 import type {
   ApplicationDetail,
   ApplicationSummary,
+  Broker,
   CandidateComparison,
   Property,
 } from '../../shared/types/domain';
@@ -59,6 +60,39 @@ describe('Broker Modules 1 & 4 flows', () => {
   afterEach(() => {
     clearStoredAuthToken();
     vi.restoreAllMocks();
+  });
+
+  it('saves only supported broker profile fields', async () => {
+    const broker: Broker = {
+      id: 'broker-1',
+      user_id: 'user-1',
+      full_name: 'Ana Pérez',
+      agency_name: null,
+      whatsapp_phone: '+56912345678',
+      logo_url: null,
+      plan_tier: 'free',
+      credits_remaining: 3,
+      created_at: '2026-12-10T10:00:00Z',
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(broker))
+      .mockResolvedValueOnce(Response.json({ ...broker, full_name: 'Ana Soto' }));
+
+    renderBrokerRoute('/dashboard/perfil');
+    fireEvent.change(await screen.findByDisplayValue(broker.full_name), {
+      target: { value: ' Ana Soto ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /guardar cambios/i }));
+
+    expect(await screen.findByText(/perfil actualizado correctamente/i)).toBeInTheDocument();
+    const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(patch?.[0]).toBe('/api/v1/brokers/me');
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+      full_name: 'Ana Soto',
+      agency_name: null,
+      whatsapp_phone: broker.whatsapp_phone,
+      logo_url: null,
+    });
   });
 
   it('creates a property with Chilean defaults and copies WhatsApp template', async () => {

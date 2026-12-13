@@ -7,6 +7,12 @@
 - [ ] `frontend/` (React + Vite + MUI SPA)
 - [ ] `docs/` or CI/CD
 
+## Test evidence
+<!-- See docs/TDD.md. For refactors cite existing coverage. For docs describe verification. -->
+- Behavior and test name
+- Failure observed before the change
+- Passing commands and results on the proposed commit
+
 ## Checklist
 
 ### Code Quality & Tests
