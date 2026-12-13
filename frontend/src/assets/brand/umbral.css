@@ -1,0 +1,23 @@
+:root {
+  --umbral-ink: #182346;
+  --umbral-text-secondary: #505C73;
+  --umbral-primary: #304CB2;
+  --umbral-primary-hover: #233678;
+  --umbral-on-primary: #FFFFFF;
+  --umbral-light-on-navy: #FFC565;
+  --umbral-canvas: #F8F6F0;
+  --umbral-paper: #FFFFFF;
+  --umbral-divider: #DDE0E7;
+  --umbral-match: #065F46;
+  --umbral-review: #92400E;
+  --umbral-difference: #991B1B;
+  --umbral-heading: "Plus Jakarta Sans", system-ui, sans-serif;
+  --umbral-body: Inter, system-ui, sans-serif;
+  --umbral-radius: 8px;
+  --umbral-overlay-shadow: 0 8px 24px rgb(24 35 70 / 12%);
+}
+.umbral-amount {
+  font-family: var(--umbral-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

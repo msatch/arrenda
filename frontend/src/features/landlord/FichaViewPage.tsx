@@ -8,26 +8,30 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
   Divider,
   Link,
   Stack,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Typography,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+import { PublicCardSkeleton } from '../../shared/components/PageSkeleton';
 import type { LandlordDecision } from '../../shared/types/domain';
 import { ApiError } from '../../api/client';
+import { designTokens } from '../../theme';
 import { formatClp, formatRent, getEmploymentLabel } from '../applicant/chileanDocs';
 import {
   getFichaBundle,
@@ -169,20 +173,7 @@ export function FichaViewPage() {
   };
 
   if (loading) {
-    return (
-      <Stack alignItems="center" py={6} spacing={2}>
-        <Typography variant="h6" fontWeight={700}>
-          Ficha del Postulante
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Ficha: {shareToken}
-        </Typography>
-        <CircularProgress />
-        <Typography variant="body2" color="text.secondary">
-          Cargando Ficha del Postulante...
-        </Typography>
-      </Stack>
-    );
+    return <PublicCardSkeleton rows={4} />;
   }
 
   if (expired) {
@@ -203,40 +194,51 @@ export function FichaViewPage() {
 
   if (pinRequired && !ficha) {
     return (
-      <Card variant="outlined">
-        <CardContent>
-          <Box component="form" onSubmit={handleUnlock} noValidate>
-            <Stack spacing={2.5} alignItems="stretch">
-              <Stack direction="row" spacing={1} alignItems="center">
-                <LockOutlinedIcon />
-                <Typography variant="h6" fontWeight={600}>
-                  Ficha protegida con PIN
-                </Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
-                Ingresa el código PIN de 4 a 6 dígitos compartido por tu corredor para ver la Ficha
-                del Postulante.
+      <Box sx={{ maxWidth: 440, mx: 'auto', width: '100%', py: 2 }}>
+        <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+          <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 3, py: 2 }}>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <LockOutlinedIcon sx={{ fontSize: 19, color: designTokens.onNavyMuted }} />
+              <Typography variant="h6" fontWeight={700} color="#FFFFFF">
+                Ficha protegida con PIN
               </Typography>
-
-              {pinError && <Alert severity="error">{pinError}</Alert>}
-
-              <TextField
-                label="PIN de acceso"
-                type="password"
-                inputProps={{ inputMode: 'numeric', maxLength: 6 }}
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                autoFocus
-                fullWidth
-              />
-
-              <Button type="submit" variant="contained" disabled={unlocking} fullWidth>
-                {unlocking ? 'Verificando PIN...' : 'Desbloquear Ficha'}
-              </Button>
             </Stack>
           </Box>
-        </CardContent>
-      </Card>
+          <CardContent sx={{ p: 3 }}>
+            <Box component="form" onSubmit={handleUnlock} noValidate>
+              <Stack spacing={2.5} alignItems="stretch">
+                <Typography variant="body2" color="text.secondary">
+                  Ingresa el código PIN de 4 a 6 dígitos compartido por tu corredor para ver la Ficha
+                  del Postulante.
+                </Typography>
+
+                {pinError && <Alert severity="error">{pinError}</Alert>}
+
+                <TextField
+                  label="PIN de acceso"
+                  type="password"
+                  autoComplete="one-time-code"
+                  inputProps={{ inputMode: 'numeric', maxLength: 6 }}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  autoFocus
+                  fullWidth
+                />
+
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="large"
+                  disabled={unlocking}
+                  fullWidth
+                >
+                  {unlocking ? 'Verificando PIN...' : 'Desbloquear Ficha'}
+                </Button>
+              </Stack>
+            </Box>
+          </CardContent>
+        </Card>
+      </Box>
     );
   }
 
@@ -253,11 +255,20 @@ export function FichaViewPage() {
 
   return (
     <Stack spacing={2.5}>
-      {/* Print Action Bar (hidden on print) */}
-      <Stack direction="row" justifyContent="space-between" alignItems="center" className="no-print">
-        <Typography variant="overline" color="text.secondary">
-          Ficha del Postulante
-        </Typography>
+      {/* Print Action Bar (hidden on print; no uppercase eyebrow) */}
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="center"
+        spacing={1}
+        className="no-print"
+      >
+        <Stack direction="row" spacing={0.75} alignItems="center">
+          <LockOutlinedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />
+          <Typography variant="caption" color="text.secondary">
+            Vista ejecutiva confidencial para propietario
+          </Typography>
+        </Stack>
         <Button
           size="small"
           variant="outlined"
@@ -272,10 +283,16 @@ export function FichaViewPage() {
       <Card
         variant="outlined"
         className="ficha-sheet"
-        sx={{ borderColor: '#E2E8F0', borderRadius: 2, overflow: 'hidden', bgcolor: '#FFFFFF' }}
+        sx={{ overflow: 'hidden', bgcolor: designTokens.surfaceWhite }}
       >
-        {/* 1. Deep Navy Executive Broker Branding & Property Header */}
-        <Box className="ficha-header-navy" sx={{ px: 3, py: 2.5 }}>
+        {/* 1. Broker-First Branding Header (Umbral.pdf p.4: La marca principal) */}
+        <Box
+          sx={{
+            px: { xs: 2.5, sm: 3.5 },
+            py: 2.5,
+            borderBottom: `1px solid ${designTokens.border}`,
+          }}
+        >
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             justifyContent="space-between"
@@ -289,93 +306,127 @@ export function FichaViewPage() {
                   alt={ficha.broker.agency_name ?? ficha.broker.full_name}
                 />
               ) : (
-                <Avatar sx={{ bgcolor: '#059669', color: '#FFFFFF', fontWeight: 700 }}>
+                <Avatar
+                  sx={{
+                    bgcolor: designTokens.navy,
+                    color: '#FFFFFF',
+                    fontWeight: 700,
+                  }}
+                >
                   {ficha.broker.full_name.slice(0, 1).toUpperCase()}
                 </Avatar>
               )}
               <Box>
-                <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
+                <Typography variant="subtitle1" fontWeight={700} color="text.primary">
                   {ficha.broker.agency_name ?? ficha.broker.full_name}
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+                <Typography variant="caption" color="text.secondary">
                   {ficha.broker.full_name} · WhatsApp {ficha.broker.whatsapp_phone}
                 </Typography>
               </Box>
             </Stack>
 
             <Box textAlign={{ xs: 'left', sm: 'right' }}>
-              <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
-                {ficha.property.title}
+              <Typography variant="h6" component="h1" fontWeight={700} color="text.primary">
+                Ficha del postulante
               </Typography>
-              <Typography
-                variant="caption"
-                sx={{ color: 'rgba(255,255,255,0.8)' }}
-                className="ficha-tabular"
-              >
-                {ficha.property.comuna} · Arriendo{' '}
-                {formatRent(ficha.property.rent_amount, ficha.property.rent_currency)}
-                {ficha.property.common_expenses_clp > 0
-                  ? ` + GC ${formatClp(ficha.property.common_expenses_clp)}`
-                  : ''}
+              <Typography variant="body2" color="text.secondary">
+                {ficha.property.title}, {ficha.property.comuna}
               </Typography>
             </Box>
           </Stack>
         </Box>
 
-        <CardContent sx={{ p: 3 }}>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
           <Stack spacing={2.5}>
-            {/* 2. High-Contrast Executive Verdict Banner */}
-            <Box
-              sx={{
-                p: 2,
-                borderRadius: 2,
-                border: '1px solid',
-                borderColor: ficha.applicant.meets_requirements ? '#A7F3D0' : '#FDE68A',
-                bgcolor: ficha.applicant.meets_requirements ? '#ECFDF5' : '#FFFBEB',
-              }}
-            >
+            {/* 2. Applicant Identity & Right-Aligned Financial Context (Umbral.pdf p.4) */}
+            <Box>
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
                 justifyContent="space-between"
                 alignItems={{ xs: 'flex-start', sm: 'center' }}
-                spacing={1.5}
+                spacing={1.25}
+                mb={2}
               >
                 <Box>
-                  <Typography variant="h6" fontWeight={700} color="#0F172A">
+                  <Typography variant="h6" fontWeight={700} color="text.primary">
                     {ficha.applicant.full_name}
                   </Typography>
-                  <Typography variant="body2" color="#334155">
+                  <Typography variant="body2" color="text.secondary">
                     {getEmploymentLabel(ficha.applicant.employment_type)}
                   </Typography>
                 </Box>
 
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Chip
-                    color={ficha.applicant.meets_requirements ? 'success' : 'warning'}
-                    label={
-                      ficha.applicant.meets_requirements ? 'Cumple requisitos' : 'Requiere revisión'
-                    }
-                    sx={{ fontWeight: 700 }}
-                  />
-                  <Chip
-                    variant="outlined"
-                    className="ficha-tabular"
-                    sx={{ bgcolor: '#FFFFFF', borderColor: '#E2E8F0', fontWeight: 600 }}
-                    label={`Renta verificada: ${formatClp(ficha.applicant.verified_monthly_income_clp)}`}
-                  />
-                  <Chip
-                    variant="outlined"
-                    className="ficha-tabular"
-                    sx={{
-                      bgcolor: '#0F172A',
-                      color: '#FFFFFF',
-                      borderColor: '#0F172A',
-                      fontWeight: 700,
-                    }}
-                    label={`Ratio: ${ficha.applicant.rent_to_income_ratio.toFixed(1)}x`}
-                  />
-                </Stack>
+                <Chip
+                  color={ficha.applicant.meets_requirements ? 'success' : 'warning'}
+                  label={
+                    ficha.applicant.meets_requirements ? 'Cumple requisitos' : 'Requiere revisión'
+                  }
+                  sx={{ fontWeight: 700 }}
+                />
               </Stack>
+
+              <TableContainer
+                sx={{
+                  borderTop: `1px solid ${designTokens.border}`,
+                  borderBottom: `1px solid ${designTokens.border}`,
+                }}
+              >
+                <Table size="small" aria-label="Resumen financiero del postulante">
+                  <TableBody>
+                    <TableRow>
+                      <TableCell sx={{ pl: 0, color: 'text.secondary' }}>
+                        Arriendo mensual
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        className="umbral-amount"
+                        sx={{ pr: 0, fontWeight: 600, color: 'text.primary' }}
+                      >
+                        {formatRent(ficha.property.rent_amount, ficha.property.rent_currency)}
+                      </TableCell>
+                    </TableRow>
+                    {ficha.property.common_expenses_clp > 0 && (
+                      <TableRow>
+                        <TableCell sx={{ pl: 0, color: 'text.secondary' }}>
+                          Gastos comunes
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          className="umbral-amount"
+                          sx={{ pr: 0, fontWeight: 600, color: 'text.primary' }}
+                        >
+                          {formatClp(ficha.property.common_expenses_clp)}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    <TableRow>
+                      <TableCell sx={{ pl: 0, color: 'text.secondary' }}>
+                        Renta líquida mensual
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        className="umbral-amount"
+                        sx={{ pr: 0, fontWeight: 600, color: 'text.primary' }}
+                      >
+                        {formatClp(ficha.applicant.verified_monthly_income_clp)}
+                      </TableCell>
+                    </TableRow>
+                    <TableRow sx={{ '& td': { borderBottom: 'none' } }}>
+                      <TableCell sx={{ pl: 0, color: 'text.secondary' }}>
+                        Renta líquida / arriendo
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        className="umbral-amount"
+                        sx={{ pr: 0, fontWeight: 700, color: 'text.primary' }}
+                      >
+                        {`${ficha.applicant.rent_to_income_ratio.toFixed(1).replace('.', ',')} veces`}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
             </Box>
 
             {/* 3. Financial & Stability Breakdown */}
@@ -410,32 +461,54 @@ export function FichaViewPage() {
               </Stack>
 
               {ficha.income_trend.length > 0 && (
-                <Table size="small" aria-label="Tendencia de ingresos mensuales">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Periodo</TableCell>
-                      <TableCell align="right">Renta líquida</TableCell>
-                      <TableCell align="right">Sueldo base</TableCell>
-                      <TableCell align="right">Variable</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {ficha.income_trend.map((row) => (
-                      <TableRow key={row.period_ym}>
-                        <TableCell className="ficha-tabular">{row.period_ym}</TableCell>
-                        <TableCell align="right" className="ficha-tabular">
-                          {formatClp(row.net_salary_clp)}
-                        </TableCell>
-                        <TableCell align="right" className="ficha-tabular">
-                          {row.base_salary_clp != null ? formatClp(row.base_salary_clp) : '—'}
-                        </TableCell>
-                        <TableCell align="right" className="ficha-tabular">
-                          {row.variable_bonus_clp != null ? formatClp(row.variable_bonus_clp) : '—'}
-                        </TableCell>
+                <TableContainer
+                  sx={{
+                    border: `1px solid ${designTokens.border}`,
+                    borderRadius: 1,
+                    overflowX: 'auto',
+                  }}
+                >
+                  <Table size="small" aria-label="Tendencia de ingresos mensuales">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Periodo</TableCell>
+                        <TableCell align="right">Renta líquida</TableCell>
+                        <TableCell align="right">Sueldo base</TableCell>
+                        <TableCell align="right">Variable</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {ficha.income_trend.map((row, idx) => {
+                        const isLast = idx === ficha.income_trend.length - 1;
+                        return (
+                          <TableRow
+                            key={row.period_ym}
+                            sx={isLast ? { '& td': { borderBottom: 'none' } } : undefined}
+                          >
+                            <TableCell className="ficha-tabular" sx={{ fontWeight: 500 }}>
+                              {row.period_ym}
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              className="ficha-tabular"
+                              sx={{ fontWeight: 600 }}
+                            >
+                              {formatClp(row.net_salary_clp)}
+                            </TableCell>
+                            <TableCell align="right" className="ficha-tabular">
+                              {row.base_salary_clp != null ? formatClp(row.base_salary_clp) : '—'}
+                            </TableCell>
+                            <TableCell align="right" className="ficha-tabular">
+                              {row.variable_bonus_clp != null
+                                ? formatClp(row.variable_bonus_clp)
+                                : '—'}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
               )}
             </Box>
 
@@ -467,12 +540,21 @@ export function FichaViewPage() {
 
             {/* Commercial Report Summary */}
             {ficha.commercial_summary && (
-              <Box>
-                <Typography variant="subtitle2" fontWeight={700} mb={0.5}>
+              <Box
+                sx={{
+                  p: 1.75,
+                  borderRadius: 1,
+                  bgcolor: designTokens.surfaceSubtle,
+                  border: `1px solid ${designTokens.border}`,
+                }}
+              >
+                <Typography variant="subtitle2" fontWeight={700} mb={0.25}>
                   Informe Comercial (Dicom / CMF)
                 </Typography>
-                <Typography variant="body2" className="ficha-tabular">
-                  {ficha.commercial_summary.status_label}
+                <Typography variant="body2" className="ficha-tabular" color="text.secondary">
+                  <strong style={{ color: designTokens.navy }}>
+                    {ficha.commercial_summary.status_label}
+                  </strong>
                   {ficha.commercial_summary.total_overdue_clp > 0
                     ? ` · Morosidad total: ${formatClp(ficha.commercial_summary.total_overdue_clp)}`
                     : ''}
@@ -487,10 +569,10 @@ export function FichaViewPage() {
 
             {/* 4. Objective Verification Checklist */}
             <Box>
-              <Typography variant="subtitle2" fontWeight={700} mb={1}>
-                Señales de verificación objetiva
+              <Typography variant="subtitle2" fontWeight={700} mb={1.25}>
+                Revisión de antecedentes
               </Typography>
-              <Stack spacing={1}>
+              <Stack spacing={1.25}>
                 {ficha.verification_checks.map((check) => {
                   const icon =
                     check.severity === 'pass' ? (
@@ -500,19 +582,43 @@ export function FichaViewPage() {
                     ) : (
                       <ErrorOutlineIcon color="error" fontSize="small" />
                     );
+                  const statusLabel =
+                    check.severity === 'pass'
+                      ? 'Coincide'
+                      : check.severity === 'amber'
+                        ? 'Por revisar'
+                        : 'Diferencia';
+                  const statusColor =
+                    check.severity === 'pass'
+                      ? designTokens.match
+                      : check.severity === 'amber'
+                        ? designTokens.review
+                        : designTokens.difference;
 
                   return (
-                    <Stack key={check.id} direction="row" spacing={1} alignItems="flex-start">
-                      <Box mt={0.25}>{icon}</Box>
+                    <Stack key={check.id} direction="row" spacing={1.25} alignItems="flex-start">
+                      <Box mt={0.2}>{icon}</Box>
                       <Box>
-                        <Typography variant="body2" fontWeight={600}>
-                          {check.title}
-                        </Typography>
+                        <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap">
+                          <Typography
+                            variant="caption"
+                            sx={{ color: statusColor, fontWeight: 700 }}
+                          >
+                            {statusLabel}
+                          </Typography>
+                          <Typography variant="body2" fontWeight={600}>
+                            {check.title}
+                          </Typography>
+                        </Stack>
                         <Typography variant="caption" color="text.secondary" display="block">
                           {check.detail}
                         </Typography>
                         {check.broker_dismissed && (
-                          <Typography variant="caption" color="text.secondary" display="block">
+                          <Typography
+                            variant="caption"
+                            sx={{ color: designTokens.infoText, fontWeight: 500 }}
+                            display="block"
+                          >
                             Aclarado por el corredor
                             {check.broker_override_note ? `: ${check.broker_override_note}` : ''}
                           </Typography>
@@ -524,20 +630,27 @@ export function FichaViewPage() {
               </Stack>
             </Box>
 
-            {/* Broker Notes & Recommendation */}
+            {/* Broker Notes & Observations (separated from verified facts) */}
             {ficha.broker_notes && (
-              <Alert severity="info" variant="outlined">
-                <Typography variant="caption" fontWeight={700} display="block">
-                  Nota y recomendación del corredor
+              <Box
+                sx={{
+                  pt: 2,
+                  borderTop: `1px solid ${designTokens.border}`,
+                }}
+              >
+                <Typography variant="subtitle2" fontWeight={700} gutterBottom>
+                  Nota de la corredora
                 </Typography>
-                <Typography variant="body2">{ficha.broker_notes}</Typography>
-              </Alert>
+                <Typography variant="body2" color="text.primary">
+                  {ficha.broker_notes}
+                </Typography>
+              </Box>
             )}
 
-            {/* 5. Subtle Growth Footer */}
+            {/* 5. Subtle Growth Footer (omitted on Pro white-label plan) */}
             {showGrowthFooter && (
-              <Typography variant="caption" color="text.secondary" textAlign="center" pt={1}>
-                Evaluación verificada con Arrendatario Express
+              <Typography variant="caption" color="text.secondary" pt={0.5}>
+                Ficha preparada con Umbral
               </Typography>
             )}
           </Stack>
@@ -551,7 +664,7 @@ export function FichaViewPage() {
             <Stack spacing={1.5}>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
                 <Stack direction="row" spacing={1} alignItems="center">
-                  <FolderOpenOutlinedIcon fontSize="small" />
+                  <FolderOpenOutlinedIcon fontSize="small" color="primary" />
                   <Typography variant="subtitle2" fontWeight={600}>
                     Carpeta de documentos de respaldo
                   </Typography>
@@ -573,16 +686,38 @@ export function FichaViewPage() {
               {bundleFiles && (
                 <Stack spacing={0.75}>
                   {bundleFiles.map((file) => (
-                    <Link
+                    <Box
                       key={file.display_name}
-                      href={file.download_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      underline="hover"
-                      variant="body2"
+                      sx={{
+                        px: 1.5,
+                        py: 1,
+                        borderRadius: 1,
+                        border: `1px solid ${designTokens.border}`,
+                        bgcolor: designTokens.surfaceSubtle,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                      }}
                     >
-                      {file.display_name}
-                    </Link>
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                        <DescriptionOutlinedIcon
+                          fontSize="small"
+                          sx={{ color: 'text.secondary', flexShrink: 0 }}
+                        />
+                        <Link
+                          href={file.download_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          underline="hover"
+                          variant="body2"
+                          sx={{ color: 'text.primary' }}
+                        >
+                          {file.display_name}
+                        </Link>
+                      </Stack>
+                      <OpenInNewIcon sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }} />
+                    </Box>
                   ))}
                 </Stack>
               )}
@@ -595,9 +730,14 @@ export function FichaViewPage() {
       <Card variant="outlined" className="no-print">
         <CardContent>
           <Stack spacing={2}>
-            <Typography variant="subtitle1" fontWeight={700}>
-              Decisión del propietario
-            </Typography>
+            <Box>
+              <Typography variant="subtitle1" fontWeight={700}>
+                Decisión del propietario
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                La ficha presenta antecedentes. El propietario decide.
+              </Typography>
+            </Box>
 
             {ficha.landlord_decision !== 'pending' ? (
               <Alert

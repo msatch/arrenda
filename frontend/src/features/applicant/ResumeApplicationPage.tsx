@@ -8,7 +8,6 @@ import {
   CardContent,
   Checkbox,
   Chip,
-  CircularProgress,
   Divider,
   FormControlLabel,
   MenuItem,
@@ -18,7 +17,9 @@ import {
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
+import { PublicCardSkeleton } from '../../shared/components/PageSkeleton';
 import type { Document, EmploymentType, ParticipantRole } from '../../shared/types/domain';
+import { designTokens } from '../../theme';
 import {
   acceptApplicationConsent,
   addDelegateParticipant,
@@ -154,14 +155,7 @@ export function ResumeApplicationPage() {
   };
 
   if (loading) {
-    return (
-      <Stack alignItems="center" py={6} spacing={2}>
-        <CircularProgress />
-        <Typography variant="body2" color="text.secondary">
-          Cargando tus documentos...
-        </Typography>
-      </Stack>
-    );
+    return <PublicCardSkeleton rows={4} />;
   }
 
   if (error || !data) {
@@ -188,9 +182,14 @@ export function ResumeApplicationPage() {
   return (
     <Stack spacing={3}>
       {/* Header & Save/Resume */}
-      <Card variant="outlined" sx={{ borderColor: '#E2E8F0', borderRadius: 2, overflow: 'hidden' }}>
-        <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2.5, py: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 2.5, py: 2 }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
+            spacing={1}
+          >
             <Typography variant="h6" fontWeight={700} color="#FFFFFF">
               Postulación: {property.title}
             </Typography>
@@ -202,27 +201,50 @@ export function ResumeApplicationPage() {
                   : 'Documentos pendientes'
               }
               sx={{
-                bgcolor: application.status === 'ready_for_review' ? '#ECFDF5' : 'rgba(255,255,255,0.14)',
-                color: application.status === 'ready_for_review' ? '#047857' : '#FFFFFF',
+                bgcolor:
+                  application.status === 'ready_for_review'
+                    ? designTokens.emeraldSoft
+                    : designTokens.onNavySubtle,
+                color:
+                  application.status === 'ready_for_review'
+                    ? designTokens.emeraldText
+                    : '#FFFFFF',
                 fontWeight: 600,
               }}
             />
           </Stack>
-          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+          <Typography variant="caption" sx={{ color: designTokens.onNavyMuted }}>
             {property.comuna} · Perfil: {getEmploymentLabel(primary_participant.employment_type)}
           </Typography>
         </Box>
-        <CardContent sx={{ py: 1.5, px: 2.5, bgcolor: '#F8FAFC' }}>
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<ContentCopyIcon />}
-            onClick={() => void handleCopy(resumeUrl, 'resume')}
+        <CardContent
+          sx={{
+            py: 1.5,
+            px: 2.5,
+            bgcolor: designTokens.surfaceSubtle,
+            '&:last-child': { pb: 1.5 },
+          }}
+        >
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            justifyContent="space-between"
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
           >
-            {copiedKey === 'resume'
-              ? 'Enlace copiado'
-              : 'Copiar enlace para continuar después'}
-          </Button>
+            <Typography variant="caption" color="text.secondary">
+              Tu progreso se guarda automáticamente con cada archivo subido.
+            </Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ContentCopyIcon />}
+              onClick={() => void handleCopy(resumeUrl, 'resume')}
+            >
+              {copiedKey === 'resume'
+                ? 'Enlace copiado'
+                : 'Copiar enlace para continuar después'}
+            </Button>
+          </Stack>
         </CardContent>
       </Card>
 
@@ -235,10 +257,12 @@ export function ResumeApplicationPage() {
                 Autorización de privacidad (Ley 21.719)
               </Typography>
               <FormControlLabel
+                sx={{ alignItems: 'flex-start' }}
                 control={
                   <Checkbox
                     checked={consentChecked}
                     onChange={(e) => setConsentChecked(e.target.checked)}
+                    sx={{ pt: 0, mr: 0.5 }}
                   />
                 }
                 label={<Typography variant="body2">{LEY_21719_CONSENT_TEXT}</Typography>}
@@ -278,7 +302,7 @@ export function ResumeApplicationPage() {
         <CardContent>
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center">
-              <PersonAddAlt1OutlinedIcon fontSize="small" />
+              <PersonAddAlt1OutlinedIcon fontSize="small" color="primary" />
               <Typography variant="subtitle1" fontWeight={600}>
                 Invitar Co-postulante / Aval
               </Typography>
@@ -309,6 +333,7 @@ export function ResumeApplicationPage() {
                         delegateLink ? (
                           <Button
                             size="small"
+                            color="inherit"
                             onClick={() => void handleCopy(delegateLink, delegate.id)}
                           >
                             {copiedKey === delegate.id ? 'Copiado' : 'Copiar enlace'}
@@ -320,7 +345,11 @@ export function ResumeApplicationPage() {
                         {roleLabel}: {delegate.full_name}
                       </Typography>
                       {summary && (
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
                           {summary.completed_docs} de {summary.required_docs} documentos listos
                         </Typography>
                       )}
@@ -338,6 +367,7 @@ export function ResumeApplicationPage() {
                 action={
                   <Button
                     size="small"
+                    color="inherit"
                     startIcon={<ContentCopyIcon />}
                     onClick={() => void handleCopy(generatedDelegateUrl, 'new-delegate')}
                   >
@@ -382,6 +412,7 @@ export function ResumeApplicationPage() {
 
                 <TextField
                   label="Nombre completo del Aval o Co-postulante"
+                  autoComplete="name"
                   value={delegateName}
                   onChange={(e) => setDelegateName(e.target.value)}
                   fullWidth

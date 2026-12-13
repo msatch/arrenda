@@ -129,7 +129,7 @@ describe('BillingPage (Phase 6)', () => {
     );
 
     expect(
-      await screen.findByText(/resumen de orden — flow\.cl/i),
+      await screen.findByText(/resumen de orden · flow\.cl/i),
     ).toBeInTheDocument();
     expect(screen.getByText('Plan Independiente')).toBeInTheDocument();
     expect(screen.getByText('$34.900 CLP')).toBeInTheDocument();

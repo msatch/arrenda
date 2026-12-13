@@ -34,14 +34,11 @@ export function CheckoutStatusPage() {
   const credits = Number(searchParams.get('credits') ?? '15');
 
   const providerLabel = provider.toLowerCase() === 'flow' ? 'Flow.cl' : 'Mercado Pago';
-  const planLabel = PLAN_TITLES[planSlug] ?? 'Plan Arrendatario Express';
+  const planLabel = PLAN_TITLES[planSlug] ?? 'Plan Umbral';
 
   return (
     <Stack spacing={3}>
-      <Card
-        variant="outlined"
-        sx={{ borderColor: designTokens.border, borderRadius: 2, overflow: 'hidden' }}
-      >
+      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
         <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 3, py: 2.5 }}>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -50,12 +47,15 @@ export function CheckoutStatusPage() {
             spacing={1.5}
           >
             <Stack direction="row" spacing={1.25} alignItems="center">
-              <VerifiedUserOutlinedIcon sx={{ color: '#10B981' }} />
+              <VerifiedUserOutlinedIcon sx={{ color: designTokens.onNavyMuted }} />
               <Box>
                 <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
-                  Resumen de orden — {providerLabel}
+                  Resumen de orden · {providerLabel}
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+                <Typography
+                  variant="caption"
+                  sx={{ color: designTokens.onNavyMuted, fontVariantNumeric: 'tabular-nums' }}
+                >
                   Orden #{checkoutId.slice(0, 8)}
                 </Typography>
               </Box>
@@ -63,7 +63,11 @@ export function CheckoutStatusPage() {
             <Chip
               size="small"
               label="Pendiente de confirmación"
-              sx={{ bgcolor: 'rgba(255,255,255,0.14)', color: '#FFFFFF', fontWeight: 600 }}
+              sx={{
+                bgcolor: designTokens.onNavySubtle,
+                color: '#FFFFFF',
+                fontWeight: 600,
+              }}
             />
           </Stack>
         </Box>
@@ -73,7 +77,7 @@ export function CheckoutStatusPage() {
             <Box
               sx={{
                 p: 2.5,
-                borderRadius: 2,
+                borderRadius: 1,
                 bgcolor: designTokens.surfaceSubtle,
                 border: `1px solid ${designTokens.border}`,
               }}
@@ -91,7 +95,11 @@ export function CheckoutStatusPage() {
                   <Typography variant="h6" fontWeight={700}>
                     {planLabel}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
                     +{Number.isFinite(credits) ? credits : 15} evaluaciones completas de postulantes
                   </Typography>
                 </Box>

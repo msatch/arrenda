@@ -9,7 +9,6 @@ import {
   CardContent,
   Checkbox,
   Chip,
-  CircularProgress,
   Divider,
   FormControl,
   FormControlLabel,
@@ -23,8 +22,10 @@ import {
   Typography,
 } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import { PublicCardSkeleton } from '../../shared/components/PageSkeleton';
 import type { EmploymentType } from '../../shared/types/domain';
 import { ApiError } from '../../api/client';
+import { designTokens } from '../../theme';
 import {
   createPublicApplication,
   getPublicProperty,
@@ -92,6 +93,18 @@ export function PropertyIntakePage() {
     };
   }, [slug]);
 
+  const parsedDeclaredIncome = Number(declaredIncomeClp);
+  const declaredIncomeHelper =
+    Number.isFinite(parsedDeclaredIncome) && parsedDeclaredIncome > 0
+      ? `${formatClp(Math.round(parsedDeclaredIncome))} CLP mensuales`
+      : undefined;
+
+  const parsedPartnerIncome = Number(partnerDeclaredIncomeClp);
+  const partnerIncomeHelper =
+    Number.isFinite(parsedPartnerIncome) && parsedPartnerIncome > 0
+      ? `${formatClp(Math.round(parsedPartnerIncome))} CLP mensuales`
+      : undefined;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -156,20 +169,7 @@ export function PropertyIntakePage() {
   };
 
   if (loading) {
-    return (
-      <Stack alignItems="center" py={6} spacing={2}>
-        <Typography variant="h6" fontWeight={700}>
-          Postulación de arriendo
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Enlace: /p/{slug}
-        </Typography>
-        <CircularProgress />
-        <Typography variant="body2" color="text.secondary">
-          Cargando propiedad...
-        </Typography>
-      </Stack>
-    );
+    return <PublicCardSkeleton rows={5} />;
   }
 
   if (loadError || !data) {
@@ -185,7 +185,7 @@ export function PropertyIntakePage() {
   if (softFiltered) {
     return (
       <Card variant="outlined">
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
           <Stack spacing={2} alignItems="flex-start">
             <CheckCircleOutlineIcon color="primary" fontSize="large" />
             <Typography variant="h6" fontWeight={600}>
@@ -195,8 +195,8 @@ export function PropertyIntakePage() {
               Recibimos tus datos; el corredor revisará tu postulación y te contactará por WhatsApp.
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Propiedad: {property.title} ({property.comuna}) — {broker.full_name}
-              {broker.agency_name ? ` · ${broker.agency_name}` : ''}
+              Propiedad: {property.title} ({property.comuna}) · {broker.full_name}
+              {broker.agency_name ? ` (${broker.agency_name})` : ''}
             </Typography>
           </Stack>
         </CardContent>
@@ -207,20 +207,13 @@ export function PropertyIntakePage() {
   return (
     <Stack spacing={3}>
       {/* Broker branding & Property summary */}
-      <Card
-        variant="outlined"
-        sx={{
-          borderColor: '#E2E8F0',
-          borderRadius: 2,
-          overflow: 'hidden',
-        }}
-      >
-        <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2.5, py: 2 }}>
+      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 2.5, py: 2 }}>
           <Stack direction="row" spacing={1.5} alignItems="center">
             {broker.logo_url ? (
               <Avatar src={broker.logo_url} alt={broker.agency_name ?? broker.full_name} />
             ) : (
-              <Avatar sx={{ bgcolor: '#059669', color: '#FFFFFF', fontWeight: 700 }}>
+              <Avatar sx={{ bgcolor: designTokens.primary, color: '#FFFFFF', fontWeight: 700 }}>
                 {broker.full_name.slice(0, 1).toUpperCase()}
               </Avatar>
             )}
@@ -228,7 +221,7 @@ export function PropertyIntakePage() {
               <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
                 {broker.agency_name ?? broker.full_name}
               </Typography>
-              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+              <Typography variant="caption" sx={{ color: designTokens.onNavyMuted }}>
                 Corredor: {broker.full_name}
               </Typography>
             </Box>
@@ -237,7 +230,10 @@ export function PropertyIntakePage() {
         <CardContent sx={{ p: 2.5 }}>
           <Stack spacing={1.5}>
             <Box>
-              <Typography variant="h6" fontWeight={700} color="#0F172A">
+              <Typography variant="caption" color="primary.main" fontWeight={600}>
+                Postula al arriendo
+              </Typography>
+              <Typography variant="h6" component="h1" fontWeight={700} color="text.primary">
                 {property.title}
               </Typography>
               <Typography variant="body2" color="text.secondary">
@@ -248,40 +244,56 @@ export function PropertyIntakePage() {
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Chip
                 size="small"
-                sx={{
-                  bgcolor: '#ECFDF5',
-                  color: '#047857',
-                  fontWeight: 600,
-                  fontVariantNumeric: 'tabular-nums',
-                }}
+                color="info"
+                sx={{ fontVariantNumeric: 'tabular-nums' }}
                 label={`Arriendo: ${formatRent(property.rent_amount, property.rent_currency)}`}
               />
               {property.common_expenses_clp > 0 && (
                 <Chip
                   size="small"
                   variant="outlined"
-                  sx={{ borderColor: '#E2E8F0', fontVariantNumeric: 'tabular-nums' }}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
                   label={`Gastos comunes: ${formatClp(property.common_expenses_clp)}`}
                 />
               )}
               <Chip
                 size="small"
                 variant="outlined"
-                sx={{ borderColor: '#E2E8F0' }}
                 label={property.pets_allowed ? 'Acepta mascotas' : 'No acepta mascotas'}
               />
             </Stack>
+
+            <Divider />
+
+            {/* Upfront privacy & recipient disclosure before requesting RUT (Umbral.pdf p.3) */}
+            <Box
+              sx={{
+                p: 1.75,
+                borderRadius: 1,
+                bgcolor: designTokens.canvas,
+                border: `1px solid ${designTokens.border}`,
+              }}
+            >
+              <Typography variant="subtitle2" color="text.primary" gutterBottom>
+                ¿Quién recibe tus datos?
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {broker.full_name}
+                {broker.agency_name ? `, de ${broker.agency_name},` : ''} revisará tus antecedentes
+                para esta postulación. Tus documentos se eliminan automáticamente a los 30 días.
+              </Typography>
+            </Box>
           </Stack>
         </CardContent>
       </Card>
 
       {/* 60-second Pre-Qualification Form */}
       <Card variant="outlined">
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Box component="form" onSubmit={handleSubmit} noValidate>
-            <Stack spacing={2.5}>
+            <Stack spacing={2.75}>
               <Box>
-                <Typography variant="h6" fontWeight={600}>
+                <Typography variant="h6" fontWeight={600} sx={{ mb: 0.5 }}>
                   Pre-calificación rápida (60 segundos)
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
@@ -291,151 +303,195 @@ export function PropertyIntakePage() {
 
               {formError && <Alert severity="error">{formError}</Alert>}
 
-              <TextField
-                label="Nombre completo"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-                fullWidth
-              />
+              <Stack spacing={2}>
+                <Typography variant="subtitle2" color="text.primary">
+                  Datos de contacto
+                </Typography>
 
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
-                  label="WhatsApp"
-                  placeholder="+56 9 1234 5678"
-                  value={whatsappPhone}
-                  onChange={(e) => setWhatsappPhone(e.target.value)}
+                  label="Nombre completo"
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
                   required
                   fullWidth
                 />
-                <TextField
-                  label="Correo electrónico"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  fullWidth
-                />
-              </Stack>
 
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField
-                  label="RUT (opcional)"
-                  placeholder="12.345.678-9"
-                  value={rut}
-                  onChange={(e) => setRut(e.target.value)}
-                  fullWidth
-                />
-                <TextField
-                  label="Fecha estimada de mudanza"
-                  type="date"
-                  InputLabelProps={{ shrink: true }}
-                  value={desiredMoveInDate}
-                  onChange={(e) => setDesiredMoveInDate(e.target.value)}
-                  fullWidth
-                />
-              </Stack>
-
-              <TextField
-                label="Cantidad de ocupantes"
-                type="number"
-                inputProps={{ min: 1, max: 20 }}
-                value={occupantsCount}
-                onChange={(e) => setOccupantsCount(e.target.value)}
-                fullWidth
-              />
-
-              <FormControl component="fieldset">
-                <FormLabel component="legend">¿Tienes mascotas?</FormLabel>
-                <RadioGroup
-                  row
-                  value={hasPets ? 'yes' : 'no'}
-                  onChange={(e) => setHasPets(e.target.value === 'yes')}
-                >
-                  <FormControlLabel value="no" control={<Radio />} label="No" />
-                  <FormControlLabel value="yes" control={<Radio />} label="Sí" />
-                </RadioGroup>
-              </FormControl>
-
-              {hasPets && (
-                <TextField
-                  label="Tipo y tamaño de mascota"
-                  placeholder="Ej: Perro pequeño, gato"
-                  value={petDetails}
-                  onChange={(e) => setPetDetails(e.target.value)}
-                  fullWidth
-                />
-              )}
-
-              <TextField
-                select
-                label="Perfil laboral"
-                value={employmentType}
-                onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
-                fullWidth
-              >
-                <MenuItem value="dependent">Trabajador Dependiente</MenuItem>
-                <MenuItem value="independent">Independiente / Honorarios / Empresa</MenuItem>
-                <MenuItem value="mixed">Mixto</MenuItem>
-              </TextField>
-
-              <TextField
-                label="Renta líquida mensual aproximada (CLP)"
-                type="number"
-                inputProps={{ min: 0, step: 50000 }}
-                placeholder="Ej: 1800000"
-                value={declaredIncomeClp}
-                onChange={(e) => setDeclaredIncomeClp(e.target.value)}
-                required
-                fullWidth
-              />
-
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={willComplementIncome}
-                    onChange={(e) => setWillComplementIncome(e.target.checked)}
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    label="WhatsApp"
+                    placeholder="+56 9 1234 5678"
+                    autoComplete="tel"
+                    inputProps={{ inputMode: 'tel' }}
+                    value={whatsappPhone}
+                    onChange={(e) => setWhatsappPhone(e.target.value)}
+                    required
+                    fullWidth
                   />
-                }
-                label="Haré complemento de renta con co-postulante"
-              />
-
-              {willComplementIncome && (
-                <TextField
-                  label="Renta líquida aproximada del co-postulante (CLP, opcional)"
-                  type="number"
-                  inputProps={{ min: 0, step: 50000 }}
-                  value={partnerDeclaredIncomeClp}
-                  onChange={(e) => setPartnerDeclaredIncomeClp(e.target.value)}
-                  fullWidth
-                />
-              )}
-
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={hasAval}
-                    onChange={(e) => setHasAval(e.target.checked)}
+                  <TextField
+                    label="Correo electrónico"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    fullWidth
                   />
-                }
-                label="Cuento con aval (codeudor solidario)"
-              />
+                </Stack>
+
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    label="RUT (opcional)"
+                    placeholder="12.345.678-9"
+                    value={rut}
+                    onChange={(e) => setRut(e.target.value)}
+                    fullWidth
+                  />
+                  <TextField
+                    label="Fecha estimada de mudanza"
+                    type="date"
+                    InputLabelProps={{ shrink: true }}
+                    value={desiredMoveInDate}
+                    onChange={(e) => setDesiredMoveInDate(e.target.value)}
+                    fullWidth
+                  />
+                </Stack>
+              </Stack>
 
               <Divider />
 
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={consentAccepted}
-                    onChange={(e) => setConsentAccepted(e.target.checked)}
+              <Stack spacing={2}>
+                <Typography variant="subtitle2" color="text.primary">
+                  Hogar y mascotas
+                </Typography>
+
+                <TextField
+                  label="Cantidad de ocupantes"
+                  type="number"
+                  inputProps={{ min: 1, max: 20, inputMode: 'numeric' }}
+                  value={occupantsCount}
+                  onChange={(e) => setOccupantsCount(e.target.value)}
+                  fullWidth
+                />
+
+                <FormControl component="fieldset">
+                  <FormLabel
+                    component="legend"
+                    sx={{ fontSize: '0.875rem', fontWeight: 500, mb: 0.25 }}
+                  >
+                    ¿Tienes mascotas?
+                  </FormLabel>
+                  <RadioGroup
+                    row
+                    value={hasPets ? 'yes' : 'no'}
+                    onChange={(e) => setHasPets(e.target.value === 'yes')}
+                  >
+                    <FormControlLabel value="no" control={<Radio />} label="No" />
+                    <FormControlLabel value="yes" control={<Radio />} label="Sí" />
+                  </RadioGroup>
+                </FormControl>
+
+                {hasPets && (
+                  <TextField
+                    label="Tipo y tamaño de mascota"
+                    placeholder="Ej: Perro pequeño, gato"
+                    value={petDetails}
+                    onChange={(e) => setPetDetails(e.target.value)}
+                    fullWidth
                   />
-                }
-                label={
-                  <Typography variant="caption" color="text.secondary">
-                    {LEY_21719_CONSENT_TEXT}
-                  </Typography>
-                }
-              />
+                )}
+              </Stack>
+
+              <Divider />
+
+              <Stack spacing={2}>
+                <Typography variant="subtitle2" color="text.primary">
+                  Situación laboral e ingresos
+                </Typography>
+
+                <TextField
+                  select
+                  label="Perfil laboral"
+                  value={employmentType}
+                  onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
+                  fullWidth
+                >
+                  <MenuItem value="dependent">Trabajador Dependiente</MenuItem>
+                  <MenuItem value="independent">Independiente / Honorarios / Empresa</MenuItem>
+                  <MenuItem value="mixed">Mixto</MenuItem>
+                </TextField>
+
+                <TextField
+                  label="Renta líquida mensual aproximada (CLP)"
+                  type="number"
+                  inputProps={{ min: 0, step: 50000, inputMode: 'numeric' }}
+                  placeholder="Ej: 1800000"
+                  value={declaredIncomeClp}
+                  onChange={(e) => setDeclaredIncomeClp(e.target.value)}
+                  helperText={declaredIncomeHelper}
+                  required
+                  fullWidth
+                />
+
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={willComplementIncome}
+                      onChange={(e) => setWillComplementIncome(e.target.checked)}
+                    />
+                  }
+                  label="Haré complemento de renta con co-postulante"
+                />
+
+                {willComplementIncome && (
+                  <TextField
+                    label="Renta líquida aproximada del co-postulante (CLP, opcional)"
+                    type="number"
+                    inputProps={{ min: 0, step: 50000, inputMode: 'numeric' }}
+                    value={partnerDeclaredIncomeClp}
+                    onChange={(e) => setPartnerDeclaredIncomeClp(e.target.value)}
+                    helperText={partnerIncomeHelper}
+                    fullWidth
+                  />
+                )}
+
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={hasAval}
+                      onChange={(e) => setHasAval(e.target.checked)}
+                    />
+                  }
+                  label="Cuento con aval (codeudor solidario)"
+                />
+              </Stack>
+
+              <Divider />
+
+              <Box
+                sx={{
+                  p: 1.75,
+                  borderRadius: 1,
+                  bgcolor: designTokens.surfaceSubtle,
+                  border: `1px solid ${designTokens.border}`,
+                }}
+              >
+                <FormControlLabel
+                  sx={{ alignItems: 'flex-start', m: 0 }}
+                  control={
+                    <Checkbox
+                      checked={consentAccepted}
+                      onChange={(e) => setConsentAccepted(e.target.checked)}
+                      sx={{ pt: 0, mr: 0.75 }}
+                    />
+                  }
+                  label={
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      {LEY_21719_CONSENT_TEXT}
+                    </Typography>
+                  }
+                />
+              </Box>
 
               <Button
                 type="submit"

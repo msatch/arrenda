@@ -1,8 +1,8 @@
-import { Outlet } from 'react-router-dom';
+import { Link as RouterLink, Outlet } from 'react-router-dom';
 import { Box, Container, Divider, Stack, Typography } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import { designTokens } from '../../theme';
+import { UmbralLogo } from './UmbralLogo';
 
 export function PublicFlowLayout() {
   return (
@@ -17,43 +17,74 @@ export function PublicFlowLayout() {
       <Box
         component="header"
         sx={{
-          py: 1.75,
+          py: 1.6,
           bgcolor: designTokens.navy,
           color: '#FFFFFF',
-          borderBottom: '1px solid rgba(255,255,255,0.08)',
+          borderBottom: `1px solid ${designTokens.navyBorder}`,
         }}
       >
-        <Container maxWidth="md">
-          <Stack direction="row" spacing={1} alignItems="center">
+        <Container maxWidth="md" sx={{ px: { xs: 2, sm: 3 } }}>
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            justifyContent="space-between"
+          >
             <Box
+              component={RouterLink}
+              to="/calculadora"
+              aria-label="Umbral"
               sx={{
-                width: 26,
-                height: 26,
-                borderRadius: 1.25,
-                bgcolor: 'primary.main',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center',
+                textDecoration: 'none',
+                borderRadius: 1,
+                '&:focus-visible': {
+                  outline: `2px solid ${designTokens.lightOnNavy}`,
+                  outlineOffset: '3px',
+                },
               }}
             >
-              <VerifiedUserOutlinedIcon sx={{ fontSize: 16, color: '#FFFFFF' }} />
+              <UmbralLogo variant="inverse" height={22} />
             </Box>
-            <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
-              Arrendatario Express
-            </Typography>
+
+            <Stack
+              direction="row"
+              spacing={0.6}
+              alignItems="center"
+              sx={{
+                px: 1.1,
+                py: 0.4,
+                borderRadius: 1,
+                bgcolor: 'rgba(255, 255, 255, 0.08)',
+                border: `1px solid ${designTokens.navyBorder}`,
+              }}
+            >
+              <LockOutlinedIcon sx={{ fontSize: 13, color: designTokens.onNavyMuted }} />
+              <Typography
+                variant="caption"
+                sx={{ color: designTokens.onNavyMuted, fontWeight: 500 }}
+              >
+                Ley 21.719
+              </Typography>
+            </Stack>
           </Stack>
         </Container>
       </Box>
 
-      <Container component="main" maxWidth="md" sx={{ flex: 1, py: { xs: 3, sm: 4 } }}>
+      <Container
+        component="main"
+        maxWidth="md"
+        sx={{ flex: 1, py: { xs: 2.5, sm: 4 }, px: { xs: 2, sm: 3 } }}
+      >
         <Outlet />
       </Container>
 
-      <Box component="footer" sx={{ py: 2.5 }}>
-        <Container maxWidth="md">
-          <Divider sx={{ mb: 2 }} />
+      <Box component="footer" sx={{ py: 2.5, mt: 'auto' }}>
+        <Container maxWidth="md" sx={{ px: { xs: 2, sm: 3 } }}>
+          <Divider sx={{ mb: 1.75 }} />
           <Stack direction="row" spacing={1} alignItems="center">
-            <LockOutlinedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />
+            <LockOutlinedIcon sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }} />
             <Typography variant="caption" color="text.secondary">
               Tus documentos se almacenan de forma privada y se eliminan automáticamente a los 30 días (Ley 21.719).
             </Typography>

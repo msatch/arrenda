@@ -121,7 +121,7 @@ describe('FichaViewPage (Module 5)', () => {
     expect(await screen.findByText('Francisca Muñoz')).toBeTruthy();
     expect(screen.getByText('Cumple requisitos')).toBeTruthy();
     expect(screen.getByText('12/12 cotizaciones AFP pagadas')).toBeTruthy();
-    expect(screen.getByText('Evaluación verificada con Arrendatario Express')).toBeTruthy();
+    expect(screen.getByText('Ficha preparada con Umbral')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/Comentario opcional para el corredor/i), {
       target: { value: 'Aprobada para firma esta semana' },

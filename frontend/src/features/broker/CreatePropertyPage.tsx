@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   Divider,
   FormControlLabel,
   FormGroup,
@@ -19,10 +20,13 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { ApiError } from '../../api/client';
+import { useAuth } from '../../app/auth';
 import {
   useCreatePropertyMutation,
   usePrefillPropertyUrlMutation,
@@ -33,6 +37,8 @@ import type {
   Property,
   RentCurrency,
 } from '../../shared/types/domain';
+import { formatClp, formatUf } from '../../shared/utils/chile';
+import { designTokens } from '../../theme';
 import {
   buildPublicPropertyUrl,
   buildWhatsAppInviteTemplate,
@@ -55,7 +61,10 @@ const DEFAULT_REQUIRED_DOCS: DocumentType[] = [
   'dicom_cmf',
 ];
 
+const REFERENCE_UF_CLP = 38500;
+
 export function CreatePropertyPage() {
+  const { broker } = useAuth();
   const createMutation = useCreatePropertyMutation();
   const prefillMutation = usePrefillPropertyUrlMutation();
 
@@ -82,6 +91,27 @@ export function CreatePropertyPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [prefillInfo, setPrefillInfo] = useState<string | null>(null);
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+
+  const numericRent = Number(rentAmount);
+  const numericGc = Math.max(0, Number(commonExpensesClp) || 0);
+  const hasValidRent = Number.isFinite(numericRent) && numericRent > 0;
+  const estimatedRentClp = hasValidRent
+    ? rentCurrency === 'UF'
+      ? Math.round(numericRent * REFERENCE_UF_CLP)
+      : Math.round(numericRent)
+    : 0;
+  const estimatedRequiredIncomeClp = hasValidRent
+    ? Math.round((estimatedRentClp + (includeGc ? numericGc : 0)) * incomeMultiplier)
+    : 0;
+
+  const rentHelperText = hasValidRent
+    ? rentCurrency === 'UF'
+      ? `${formatUf(numericRent, 1)} (~${formatClp(estimatedRentClp)} CLP)`
+      : `${formatClp(Math.round(numericRent))} CLP`
+    : undefined;
+
+  const gcHelperText =
+    numericGc > 0 ? `${formatClp(Math.round(numericGc))} CLP` : undefined;
 
   const handlePrefill = async () => {
     if (!sourceUrl.trim()) return;
@@ -154,62 +184,76 @@ export function CreatePropertyPage() {
 
   if (createdProperty) {
     const publicUrl = buildPublicPropertyUrl(createdProperty.slug);
-    const whatsAppTemplate = buildWhatsAppInviteTemplate(createdProperty);
+    const whatsAppTemplate = buildWhatsAppInviteTemplate(createdProperty, broker);
 
     return (
       <Stack spacing={3} maxWidth="md">
-        <Alert severity="success">
+        <Alert severity="success" icon={<CheckCircleOutlineIcon />}>
           Propiedad creada con éxito. Ya puedes compartir tu enlace de postulación por WhatsApp o PortalInmobiliario.
         </Alert>
 
-        <Paper variant="outlined" sx={{ p: 3 }}>
-          <Stack spacing={2.5}>
-            <Box>
-              <Typography variant="h6">{createdProperty.title}</Typography>
-              <Typography variant="body2" color="text.secondary">
-                {createdProperty.comuna} · Enlace público: {publicUrl}
-              </Typography>
-            </Box>
-
-            <TextField
-              label="Mensaje listo para WhatsApp"
-              value={whatsAppTemplate}
-              multiline
-              minRows={3}
-              InputProps={{ readOnly: true }}
-              fullWidth
-            />
-
-            <Stack direction="row" spacing={1.5} flexWrap="wrap">
-              <Button
-                variant="contained"
-                startIcon={<WhatsAppIcon />}
-                onClick={async () => {
-                  await copyTextToClipboard(whatsAppTemplate);
-                  setSnackbarMessage('Mensaje copiado para WhatsApp');
-                }}
-              >
-                Copiar mensaje para WhatsApp
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<ContentCopyOutlinedIcon />}
-                onClick={async () => {
-                  await copyTextToClipboard(publicUrl);
-                  setSnackbarMessage('Enlace copiado al portapapeles');
-                }}
-              >
-                Copiar enlace
-              </Button>
-              <Button
-                component={RouterLink}
-                to={`/dashboard/properties/${createdProperty.id}`}
-                variant="text"
-              >
-                Ir al panel de la propiedad
-              </Button>
+        <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+          <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 3, py: 2.25 }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              justifyContent="space-between"
+              alignItems={{ xs: 'flex-start', sm: 'center' }}
+              spacing={1}
+            >
+              <Box>
+                <Typography variant="h6" color="#FFFFFF">
+                  {createdProperty.title}
+                </Typography>
+                <Typography variant="caption" sx={{ color: designTokens.onNavyMuted }}>
+                  {createdProperty.comuna} · {publicUrl}
+                </Typography>
+              </Box>
+              <Chip label="Enlace activo" color="success" size="small" />
             </Stack>
-          </Stack>
+          </Box>
+
+          <Box sx={{ p: 3 }}>
+            <Stack spacing={2.5}>
+              <TextField
+                label="Mensaje listo para WhatsApp"
+                value={whatsAppTemplate}
+                multiline
+                minRows={3}
+                InputProps={{ readOnly: true }}
+                fullWidth
+              />
+
+              <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                <Button
+                  variant="contained"
+                  startIcon={<WhatsAppIcon />}
+                  onClick={async () => {
+                    await copyTextToClipboard(whatsAppTemplate);
+                    setSnackbarMessage('Mensaje copiado para WhatsApp');
+                  }}
+                >
+                  Copiar mensaje para WhatsApp
+                </Button>
+                <Button
+                  variant="outlined"
+                  startIcon={<ContentCopyOutlinedIcon />}
+                  onClick={async () => {
+                    await copyTextToClipboard(publicUrl);
+                    setSnackbarMessage('Enlace copiado al portapapeles');
+                  }}
+                >
+                  Copiar enlace
+                </Button>
+                <Button
+                  component={RouterLink}
+                  to={`/dashboard/properties/${createdProperty.id}`}
+                  variant="text"
+                >
+                  Ir al panel de la propiedad
+                </Button>
+              </Stack>
+            </Stack>
+          </Box>
         </Paper>
 
         <Snackbar
@@ -225,7 +269,16 @@ export function CreatePropertyPage() {
   return (
     <Stack spacing={3} maxWidth="md">
       <Box>
-        <Typography variant="h5" component="h1">
+        <Button
+          component={RouterLink}
+          to="/dashboard"
+          startIcon={<ArrowBackIcon />}
+          size="small"
+          sx={{ mb: 1 }}
+        >
+          Volver a propiedades
+        </Button>
+        <Typography variant="h5" component="h1" sx={{ mb: 0.5 }}>
           Nueva propiedad en arriendo
         </Typography>
         <Typography variant="body2" color="text.secondary">
@@ -236,11 +289,11 @@ export function CreatePropertyPage() {
       {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
       {prefillInfo ? <Alert severity="info">{prefillInfo}</Alert> : null}
 
-      <Paper variant="outlined" sx={{ p: 3 }}>
+      <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 } }}>
         <Box component="form" onSubmit={handleSubmit}>
-          <Stack spacing={3}>
+          <Stack spacing={3.5}>
             <Box>
-              <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.25 }}>
                 1. Autocompletar desde portal (opcional)
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
@@ -256,7 +309,7 @@ export function CreatePropertyPage() {
                   startIcon={<AutoFixHighOutlinedIcon />}
                   onClick={() => void handlePrefill()}
                   disabled={prefillMutation.isPending || !sourceUrl.trim()}
-                  sx={{ whiteSpace: 'nowrap' }}
+                  sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 >
                   {prefillMutation.isPending
                     ? 'Leyendo...'
@@ -268,7 +321,7 @@ export function CreatePropertyPage() {
             <Divider />
 
             <Box>
-              <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>
                 2. Datos del arriendo
               </Typography>
               <Grid container spacing={2}>
@@ -293,7 +346,12 @@ export function CreatePropertyPage() {
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 3 }}>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    display="block"
+                    sx={{ mb: 0.5 }}
+                  >
                     Moneda
                   </Typography>
                   <ToggleButtonGroup
@@ -315,9 +373,10 @@ export function CreatePropertyPage() {
                     type="number"
                     value={rentAmount}
                     onChange={(e) => setRentAmount(e.target.value)}
+                    helperText={rentHelperText}
                     required
                     fullWidth
-                    inputProps={{ min: 1 }}
+                    inputProps={{ min: 1, inputMode: 'numeric' }}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 3 }}>
@@ -326,8 +385,9 @@ export function CreatePropertyPage() {
                     type="number"
                     value={commonExpensesClp}
                     onChange={(e) => setCommonExpensesClp(e.target.value)}
+                    helperText={gcHelperText}
                     fullWidth
-                    inputProps={{ min: 0 }}
+                    inputProps={{ min: 0, inputMode: 'numeric' }}
                   />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 3 }}>
@@ -357,9 +417,26 @@ export function CreatePropertyPage() {
             <Divider />
 
             <Box>
-              <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-                3. Reglas de pre-calificación (valores chilenos por defecto)
-              </Typography>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                justifyContent="space-between"
+                alignItems={{ xs: 'flex-start', sm: 'center' }}
+                spacing={1}
+                sx={{ mb: 1.5 }}
+              >
+                <Typography variant="subtitle1" fontWeight={600}>
+                  3. Reglas de pre-calificación (valores chilenos por defecto)
+                </Typography>
+                {estimatedRequiredIncomeClp > 0 && (
+                  <Chip
+                    size="small"
+                    color="success"
+                    label={`Renta mínima exigida: ${formatClp(estimatedRequiredIncomeClp)}`}
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  />
+                )}
+              </Stack>
+
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, sm: 4 }}>
                   <TextField
@@ -429,11 +506,11 @@ export function CreatePropertyPage() {
             <Divider />
 
             <Box>
-              <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
                 4. Documentos solicitados
               </Typography>
               <FormGroup>
-                <Grid container>
+                <Grid container spacing={0.5}>
                   {DOC_OPTIONS.map((option) => (
                     <Grid key={option.value} size={{ xs: 12, sm: 6 }}>
                       <FormControlLabel
@@ -443,7 +520,7 @@ export function CreatePropertyPage() {
                             onChange={() => toggleDoc(option.value)}
                           />
                         }
-                        label={option.label}
+                        label={<Typography variant="body2">{option.label}</Typography>}
                       />
                     </Grid>
                   ))}
@@ -451,8 +528,10 @@ export function CreatePropertyPage() {
               </FormGroup>
             </Box>
 
-            <Stack direction="row" spacing={2} justifyContent="flex-end">
-              <Button component={RouterLink} to="/dashboard" color="inherit">
+            <Divider />
+
+            <Stack direction="row" spacing={1.5} justifyContent="flex-end">
+              <Button component={RouterLink} to="/dashboard" variant="outlined">
                 Cancelar
               </Button>
               <Button

@@ -1,10 +1,10 @@
-/* Print-ready 1-page executive Ficha del Postulante */
+/* Print-ready 1-page executive Ficha del Postulante (Umbral) */
 .ficha-tabular {
   font-variant-numeric: tabular-nums;
 }
 
 .ficha-header-navy {
-  background-color: #0F172A;
+  background-color: #182346;
   color: #FFFFFF;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -18,6 +18,7 @@
 
   body {
     background: #FFFFFF !important;
+    color: #182346 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -36,8 +37,20 @@
 
   .ficha-sheet {
     box-shadow: none !important;
-    border: 1px solid #E2E8F0 !important;
+    border: 1px solid #DDE0E7 !important;
+    border-radius: 8px !important;
     page-break-inside: avoid;
     break-inside: avoid;
+  }
+
+  .ficha-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .ficha-sheet h6,
+  .ficha-sheet p {
+    orphans: 3;
+    widows: 3;
   }
 }

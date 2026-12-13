@@ -18,6 +18,7 @@ import {
   ListItemText,
   MenuItem,
   Paper,
+  Skeleton,
   Snackbar,
   Stack,
   Switch,
@@ -31,6 +32,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PreviewOutlinedIcon from '@mui/icons-material/PreviewOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import {
   useApplicationDetailQuery,
   usePresignDocumentViewMutation,
@@ -40,6 +42,7 @@ import {
 } from '../../api/applications';
 import { ApiError } from '../../api/client';
 import { useCreateFichaMutation, usePreviewFichaMutation } from '../../api/fichas';
+import { SplitWorkspaceSkeleton } from '../../shared/components/PageSkeleton';
 import type { FichaPayload } from '../landlord/api';
 import type {
   ApplicationStatus,
@@ -73,6 +76,17 @@ const DOC_STATUS_LABELS: Record<DocumentUploadStatus, string> = {
   wrong_type: 'Tipo incorrecto',
 };
 
+const DOC_STATUS_COLORS: Record<
+  DocumentUploadStatus,
+  'success' | 'warning' | 'error' | 'default'
+> = {
+  uploaded: 'success',
+  processing: 'default',
+  valid: 'success',
+  rejected_unreadable: 'warning',
+  wrong_type: 'error',
+};
+
 const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   prequalifying: 'Pre-calificando',
   incomplete_docs: 'Docs Incompletos',
@@ -86,9 +100,9 @@ const SEVERITY_CONFIG: Record<
   VerificationSeverity,
   { label: string; color: 'success' | 'warning' | 'error' }
 > = {
-  pass: { label: 'Verificado', color: 'success' },
-  amber: { label: 'Revisar', color: 'warning' },
-  red: { label: 'Alerta', color: 'error' },
+  pass: { label: 'Coincide', color: 'success' },
+  amber: { label: 'Por revisar', color: 'warning' },
+  red: { label: 'Diferencia', color: 'error' },
 };
 
 export function ApplicationReviewPage() {
@@ -142,20 +156,32 @@ export function ApplicationReviewPage() {
   };
 
   const handleStatusChange = async (nextStatus: ApplicationStatus) => {
-    await updateAppMutation.mutateAsync({ status: nextStatus });
-    setSnackbarMessage(`Estado actualizado a ${APPLICATION_STATUS_LABELS[nextStatus]}.`);
+    try {
+      await updateAppMutation.mutateAsync({ status: nextStatus });
+      setSnackbarMessage(`Estado actualizado a ${APPLICATION_STATUS_LABELS[nextStatus]}.`);
+    } catch {
+      setSnackbarMessage('No pudimos actualizar la etapa de la postulación.');
+    }
   };
 
   const handleSaveNotes = async () => {
-    await updateAppMutation.mutateAsync({
-      broker_notes: brokerNotes.trim() || null,
-    });
-    setSnackbarMessage('Recomendación del corredor guardada.');
+    try {
+      await updateAppMutation.mutateAsync({
+        broker_notes: brokerNotes.trim() || null,
+      });
+      setSnackbarMessage('Recomendación del corredor guardada.');
+    } catch {
+      setSnackbarMessage('No pudimos guardar el comentario.');
+    }
   };
 
   const handleReverify = async () => {
-    await runVerifyMutation.mutateAsync();
-    setSnackbarMessage('Verificación re-ejecutada correctamente.');
+    try {
+      await runVerifyMutation.mutateAsync();
+      setSnackbarMessage('Verificación re-ejecutada correctamente.');
+    } catch {
+      setSnackbarMessage('No pudimos re-ejecutar la verificación en este momento.');
+    }
   };
 
   const handleOpenFichaPreview = async () => {
@@ -175,15 +201,19 @@ export function ApplicationReviewPage() {
 
   const handleSubmitOverride = async () => {
     if (!overrideCheck) return;
-    await updateCheckMutation.mutateAsync({
-      checkId: overrideCheck.id,
-      payload: {
-        broker_dismissed: true,
-        broker_override_note: overrideNote.trim() || null,
-      },
-    });
-    setOverrideCheck(null);
-    setSnackbarMessage('Señal marcada como Revisado / Aclarado.');
+    try {
+      await updateCheckMutation.mutateAsync({
+        checkId: overrideCheck.id,
+        payload: {
+          broker_dismissed: true,
+          broker_override_note: overrideNote.trim() || null,
+        },
+      });
+      setOverrideCheck(null);
+      setSnackbarMessage('Señal marcada como Revisado / Aclarado.');
+    } catch {
+      setSnackbarMessage('No pudimos registrar la aclaración. Intenta nuevamente.');
+    }
   };
 
   const handleCreateFicha = async () => {
@@ -214,18 +244,26 @@ export function ApplicationReviewPage() {
   };
 
   if (isLoading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <SplitWorkspaceSkeleton />;
   }
 
   if (isError || !data) {
     return (
-      <Alert severity="error">
-        No pudimos cargar la carpeta de esta postulación.
-      </Alert>
+      <Stack spacing={2}>
+        <Alert severity="error">
+          No pudimos cargar la carpeta de esta postulación.
+        </Alert>
+        <Box>
+          <Button
+            component={RouterLink}
+            to="/dashboard"
+            variant="outlined"
+            startIcon={<ArrowBackIcon />}
+          >
+            Volver al panel
+          </Button>
+        </Box>
+      </Stack>
     );
   }
 
@@ -235,10 +273,10 @@ export function ApplicationReviewPage() {
   return (
     <Stack spacing={3}>
       <Stack
-        direction={{ xs: 'column', md: 'row' }}
+        direction={{ xs: 'column', lg: 'row' }}
         spacing={2}
         justifyContent="space-between"
-        alignItems={{ xs: 'flex-start', md: 'center' }}
+        alignItems={{ xs: 'flex-start', lg: 'center' }}
       >
         <Box>
           <Button
@@ -246,11 +284,17 @@ export function ApplicationReviewPage() {
             to={`/dashboard/properties/${data.property.id}`}
             startIcon={<ArrowBackIcon />}
             size="small"
-            sx={{ mb: 1 }}
+            sx={{ mb: 0.75 }}
           >
             Volver a {data.property.title}
           </Button>
-          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+          <Stack
+            direction="row"
+            spacing={1.25}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+          >
             <Typography variant="h5" component="h1">
               Revisión de postulante: {primaryParticipant?.full_name ?? 'Sin nombre'}
             </Typography>
@@ -262,25 +306,39 @@ export function ApplicationReviewPage() {
                   ? 'success'
                   : data.application.status === 'rejected'
                     ? 'error'
-                    : 'default'
+                    : data.application.status === 'incomplete_docs'
+                      ? 'warning'
+                      : 'default'
               }
               label={
-                APPLICATION_STATUS_LABELS[data.application.status] ?? data.application.status
+                APPLICATION_STATUS_LABELS[data.application.status] ??
+                data.application.status
               }
             />
           </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }}
+          >
             {data.participants.length} participante(s) · {data.documents.length} documento(s)
             {primaryParticipant?.rut ? ` · RUT ${primaryParticipant.rut}` : ''}
           </Typography>
         </Box>
 
-        <Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center">
+        <Stack
+          direction="row"
+          spacing={1}
+          flexWrap="wrap"
+          useFlexGap
+          alignItems="center"
+        >
           <TextField
             select
             size="small"
             label="Etapa"
             value={data.application.status}
+            disabled={updateAppMutation.isPending}
             onChange={(e) => void handleStatusChange(e.target.value as ApplicationStatus)}
             sx={{ minWidth: 185 }}
           >
@@ -305,7 +363,7 @@ export function ApplicationReviewPage() {
             onClick={() => void handleReverify()}
             disabled={runVerifyMutation.isPending}
           >
-            Re-ejecutar verificación
+            {runVerifyMutation.isPending ? 'Verificando...' : 'Re-ejecutar verificación'}
           </Button>
           <Button
             variant="contained"
@@ -352,19 +410,47 @@ export function ApplicationReviewPage() {
         </Alert>
       ) : null}
 
-      <Grid container spacing={3}>
-        {/* Left Pane: Uploaded Documents & Presigned Preview */}
+      <Grid container spacing={3} alignItems="flex-start">
+        {/* Left Pane: Uploaded Documents & Presigned Preview (sticky on desktop) */}
         <Grid size={{ xs: 12, md: 5 }}>
-          <Paper variant="outlined" sx={{ p: 2.5 }}>
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2.5,
+              position: { md: 'sticky' },
+              top: { md: 82 },
+            }}
+          >
             <Stack spacing={2}>
-              <Typography variant="subtitle1" fontWeight={600}>
-                Documentos cargados
-              </Typography>
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+              >
+                <Typography variant="subtitle1" fontWeight={600}>
+                  Documentos cargados
+                </Typography>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={`${data.documents.length}`}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                />
+              </Stack>
 
               {data.documents.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">
-                  Aún no se han cargado documentos en esta postulación.
-                </Typography>
+                <Box
+                  sx={{
+                    p: 2,
+                    borderRadius: 1,
+                    bgcolor: designTokens.surfaceSubtle,
+                    border: `1px solid ${designTokens.border}`,
+                  }}
+                >
+                  <Typography variant="body2" color="text.secondary">
+                    Aún no se han cargado documentos en esta postulación.
+                  </Typography>
+                </Box>
               ) : (
                 <List dense disablePadding>
                   {data.documents.map((doc) => (
@@ -372,12 +458,24 @@ export function ApplicationReviewPage() {
                       key={doc.id}
                       selected={selectedDoc?.id === doc.id}
                       onClick={() => void handleSelectDocument(doc)}
-                      sx={{ borderRadius: 1, mb: 0.5 }}
+                      sx={{ mb: 0.5, py: 0.9 }}
                     >
-                      <DescriptionOutlinedIcon fontSize="small" sx={{ mr: 1.5 }} />
+                      <DescriptionOutlinedIcon
+                        fontSize="small"
+                        sx={{ mr: 1.25, color: 'text.secondary', flexShrink: 0 }}
+                      />
                       <ListItemText
                         primary={DOC_TYPE_LABELS[doc.doc_type] ?? doc.doc_type}
-                        secondary={`${DOC_STATUS_LABELS[doc.upload_status] ?? doc.upload_status} · ${doc.mime_type}`}
+                        secondary={doc.mime_type}
+                        primaryTypographyProps={{ fontWeight: 600, fontSize: '0.85rem' }}
+                        secondaryTypographyProps={{ fontSize: '0.75rem' }}
+                      />
+                      <Chip
+                        size="small"
+                        color={DOC_STATUS_COLORS[doc.upload_status] ?? 'default'}
+                        variant="outlined"
+                        label={DOC_STATUS_LABELS[doc.upload_status] ?? doc.upload_status}
+                        sx={{ ml: 1, height: 22, fontSize: '0.7rem' }}
                       />
                     </ListItemButton>
                   ))}
@@ -387,17 +485,25 @@ export function ApplicationReviewPage() {
               <Divider />
 
               <Box>
-                <Typography variant="subtitle2" gutterBottom>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   Vista previa de documento
                 </Typography>
                 {!selectedDoc ? (
-                  <Typography variant="body2" color="text.secondary">
-                    Selecciona un documento de la lista para ver el archivo original mediante enlace temporal seguro.
-                  </Typography>
-                ) : presignViewMutation.isPending ? (
-                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
-                    <CircularProgress size={24} />
+                  <Box
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 1,
+                      bgcolor: designTokens.surfaceSubtle,
+                      border: `1px dashed ${designTokens.borderStrong}`,
+                      textAlign: 'center',
+                    }}
+                  >
+                    <Typography variant="body2" color="text.secondary">
+                      Selecciona un documento de la lista para ver el archivo original mediante enlace temporal seguro.
+                    </Typography>
                   </Box>
+                ) : presignViewMutation.isPending ? (
+                  <Skeleton variant="rounded" height={280} />
                 ) : previewUrl ? (
                   <Stack spacing={1.5}>
                     {selectedDoc.mime_type.startsWith('image/') ? (
@@ -405,14 +511,24 @@ export function ApplicationReviewPage() {
                         component="img"
                         src={previewUrl}
                         alt={DOC_TYPE_LABELS[selectedDoc.doc_type] ?? selectedDoc.doc_type}
-                        sx={{ maxWidth: '100%', borderRadius: 1, border: 1, borderColor: 'divider' }}
+                        sx={{
+                          maxWidth: '100%',
+                          borderRadius: 1,
+                          border: `1px solid ${designTokens.border}`,
+                        }}
                       />
                     ) : (
                       <Box
                         component="iframe"
                         src={previewUrl}
                         title="Vista previa PDF"
-                        sx={{ width: '100%', height: 360, border: 1, borderColor: 'divider', borderRadius: 1 }}
+                        sx={{
+                          width: '100%',
+                          height: 380,
+                          border: `1px solid ${designTokens.border}`,
+                          borderRadius: 1,
+                          bgcolor: designTokens.surfaceSubtle,
+                        }}
                       />
                     )}
                     <Button
@@ -422,6 +538,7 @@ export function ApplicationReviewPage() {
                       href={previewUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      endIcon={<OpenInNewIcon fontSize="small" />}
                     >
                       Abrir en pestaña nueva
                     </Button>
@@ -444,38 +561,60 @@ export function ApplicationReviewPage() {
                 variant="outlined"
                 sx={{
                   p: 2.5,
-                  borderLeft: `4px solid ${designTokens.emerald}`,
+                  bgcolor: designTokens.emeraldSoft,
+                  borderColor: designTokens.emeraldBorder,
                 }}
               >
-                <Typography variant="subtitle1" fontWeight={600} gutterBottom>
-                  Resumen financiero verificado
-                </Typography>
-                <Stack direction="row" spacing={4} flexWrap="wrap" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  sx={{ mb: 1.5 }}
+                >
+                  <VerifiedOutlinedIcon
+                    fontSize="small"
+                    sx={{ color: designTokens.emeraldDark }}
+                  />
+                  <Typography
+                    variant="subtitle1"
+                    fontWeight={700}
+                    sx={{ color: designTokens.emeraldText }}
+                  >
+                    Resumen financiero verificado
+                  </Typography>
+                </Stack>
+                <Stack
+                  direction="row"
+                  spacing={{ xs: 2.5, sm: 4 }}
+                  flexWrap="wrap"
+                  useFlexGap
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
                   <Box>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" sx={{ color: designTokens.emeraldText }}>
                       Renta líquida verificada
                     </Typography>
-                    <Typography variant="h6" fontWeight={700}>
+                    <Typography variant="h6" fontWeight={700} color="text.primary">
                       {data.summary.verified_income_clp !== null
                         ? formatClp(data.summary.verified_income_clp)
                         : 'Pendiente'}
                     </Typography>
                   </Box>
                   <Box>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" sx={{ color: designTokens.emeraldText }}>
                       Relación renta / arriendo
                     </Typography>
-                    <Typography variant="h6" fontWeight={700}>
+                    <Typography variant="h6" fontWeight={700} color="text.primary">
                       {data.summary.income_ratio !== null
                         ? `${data.summary.income_ratio.toFixed(1)}x`
                         : 'Pendiente'}
                     </Typography>
                   </Box>
                   <Box>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" sx={{ color: designTokens.emeraldText }}>
                       Señales automáticas
                     </Typography>
-                    <Typography variant="h6" fontWeight={700}>
+                    <Typography variant="h6" fontWeight={700} color="text.primary">
                       {data.summary.pass_count} OK · {data.summary.amber_count} ámbar ·{' '}
                       {data.summary.red_count} alertas
                     </Typography>
@@ -484,21 +623,42 @@ export function ApplicationReviewPage() {
               </Paper>
             ) : null}
 
-            <Paper variant="outlined" sx={{ p: 2.5 }}>
-              <Stack spacing={2}>
+            <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+              <Box
+                sx={{
+                  px: 2.5,
+                  py: 2,
+                  borderBottom: `1px solid ${designTokens.border}`,
+                }}
+              >
                 <Typography variant="subtitle1" fontWeight={600}>
                   Señales de verificación automática
                 </Typography>
+              </Box>
 
-                {data.verification_checks.length === 0 ? (
+              {data.verification_checks.length === 0 ? (
+                <Box sx={{ p: 2.5 }}>
                   <Typography variant="body2" color="text.secondary">
                     Aún no se han ejecutado validaciones automáticas para esta carpeta.
                   </Typography>
-                ) : (
-                  data.verification_checks.map((check) => {
+                </Box>
+              ) : (
+                <Stack divider={<Divider />}>
+                  {data.verification_checks.map((check) => {
                     const sev = SEVERITY_CONFIG[check.severity];
                     return (
-                      <Paper key={check.id} variant="outlined" sx={{ p: 2 }}>
+                      <Box
+                        key={check.id}
+                        sx={{
+                          p: 2.5,
+                          bgcolor:
+                            !check.broker_dismissed && check.severity === 'red'
+                              ? 'rgba(254, 242, 242, 0.45)'
+                              : !check.broker_dismissed && check.severity === 'amber'
+                                ? 'rgba(255, 251, 235, 0.45)'
+                                : 'transparent',
+                        }}
+                      >
                         <Stack spacing={1}>
                           <Stack
                             direction="row"
@@ -506,8 +666,15 @@ export function ApplicationReviewPage() {
                             justifyContent="space-between"
                             alignItems="center"
                             flexWrap="wrap"
+                            useFlexGap
                           >
-                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              alignItems="center"
+                              flexWrap="wrap"
+                              useFlexGap
+                            >
                               <Chip
                                 label={sev.label}
                                 color={sev.color}
@@ -546,11 +713,11 @@ export function ApplicationReviewPage() {
                             </Alert>
                           ) : null}
                         </Stack>
-                      </Paper>
+                      </Box>
                     );
-                  })
-                )}
-              </Stack>
+                  })}
+                </Stack>
+              )}
             </Paper>
 
             <Paper variant="outlined" sx={{ p: 2.5 }}>
@@ -573,7 +740,7 @@ export function ApplicationReviewPage() {
                     onClick={() => void handleSaveNotes()}
                     disabled={updateAppMutation.isPending}
                   >
-                    Guardar comentario
+                    {updateAppMutation.isPending ? 'Guardando...' : 'Guardar comentario'}
                   </Button>
                 </Box>
               </Stack>
@@ -592,16 +759,20 @@ export function ApplicationReviewPage() {
         <DialogTitle>Vista previa — Ficha del Postulante (sin costo de crédito)</DialogTitle>
         <DialogContent dividers>
           {previewFichaMutation.isPending || !fichaPreviewData ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-              <CircularProgress />
-            </Box>
+            <Stack spacing={2} sx={{ py: 2 }}>
+              <Skeleton variant="rounded" height={72} />
+              <Stack direction="row" spacing={1}>
+                <Skeleton variant="rounded" width={140} height={28} />
+                <Skeleton variant="rounded" width={160} height={28} />
+              </Stack>
+            </Stack>
           ) : (
             <Stack spacing={2}>
               <Box
                 sx={{
                   bgcolor: designTokens.navy,
                   color: '#FFFFFF',
-                  p: 2,
+                  p: 2.25,
                   borderRadius: 1.5,
                 }}
               >
@@ -609,14 +780,17 @@ export function ApplicationReviewPage() {
                   {fichaPreviewData.broker.agency_name ?? fichaPreviewData.broker.full_name} ·{' '}
                   {fichaPreviewData.property.title} ({fichaPreviewData.property.comuna})
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.78)' }}>
+                <Typography
+                  variant="caption"
+                  sx={{ color: designTokens.onNavyMuted, fontVariantNumeric: 'tabular-nums' }}
+                >
                   Postulante: {fichaPreviewData.applicant.full_name} · Renta verificada:{' '}
                   {formatClp(fichaPreviewData.applicant.verified_monthly_income_clp)} (
                   {fichaPreviewData.applicant.rent_to_income_ratio.toFixed(1)}x)
                 </Typography>
               </Box>
 
-              <Stack direction="row" spacing={1} flexWrap="wrap">
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Chip
                   color={fichaPreviewData.applicant.meets_requirements ? 'success' : 'warning'}
                   label={
@@ -634,6 +808,7 @@ export function ApplicationReviewPage() {
                 {fichaPreviewData.applicant.afp_paid_months_12m != null ? (
                   <Chip
                     variant="outlined"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
                     label={`${fichaPreviewData.applicant.afp_paid_months_12m}/12 AFP pagadas`}
                   />
                 ) : null}
@@ -673,7 +848,7 @@ export function ApplicationReviewPage() {
       >
         <DialogTitle>Marcar señal como Revisado / Aclarado</DialogTitle>
         <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
             <Typography variant="body2" color="text.secondary">
               {overrideCheck?.title}: {overrideCheck?.detail}
             </Typography>
@@ -695,7 +870,7 @@ export function ApplicationReviewPage() {
             onClick={() => void handleSubmitOverride()}
             disabled={updateCheckMutation.isPending}
           >
-            Confirmar aclaración
+            {updateCheckMutation.isPending ? 'Guardando...' : 'Confirmar aclaración'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -710,7 +885,7 @@ export function ApplicationReviewPage() {
         <DialogTitle>Generar Ficha del Postulante</DialogTitle>
         <DialogContent>
           {createdFicha ? (
-            <Stack spacing={2} sx={{ pt: 1 }}>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
               <Alert severity="success">
                 Ficha lista para enviar al propietario.
               </Alert>
@@ -730,7 +905,7 @@ export function ApplicationReviewPage() {
               />
             </Stack>
           ) : (
-            <Stack spacing={2} sx={{ pt: 1 }}>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
               {fichaError ? (
                 <Alert
                   severity={fichaError.insufficientCredits ? 'warning' : 'error'}
@@ -755,6 +930,7 @@ export function ApplicationReviewPage() {
                 placeholder="Ej. 1234"
                 value={fichaPin}
                 onChange={(e) => setFichaPin(e.target.value)}
+                inputProps={{ inputMode: 'numeric', maxLength: 6 }}
                 fullWidth
               />
               <TextField
@@ -807,6 +983,11 @@ export function ApplicationReviewPage() {
               variant="contained"
               onClick={() => void handleCreateFicha()}
               disabled={createFichaMutation.isPending}
+              startIcon={
+                createFichaMutation.isPending ? (
+                  <CircularProgress size={16} color="inherit" />
+                ) : undefined
+              }
             >
               {createFichaMutation.isPending ? 'Generando...' : 'Generar enlace'}
             </Button>

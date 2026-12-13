@@ -11,6 +11,7 @@ import {
   Collapse,
   Divider,
   FormControlLabel,
+  Paper,
   Stack,
   Switch,
   Tab,
@@ -24,6 +25,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import { designTokens } from '../../theme';
 import { formatClp } from '../applicant/chileanDocs';
 
 type CurrencyMode = 'CLP' | 'UF';
@@ -152,12 +154,16 @@ export function RentCalculatorPage() {
   const commonExpensesClp = Math.max(0, Number(commonExpensesInput) || 0);
   const monthlyBaseClp = rentClp + (includeGc ? commonExpensesClp : 0);
   const requiredIncomeClp = Math.round(monthlyBaseClp * multiplier);
-  const perPersonTargetClp = complementIncome ? Math.ceil(requiredIncomeClp / 2) : requiredIncomeClp;
+  const perPersonTargetClp = complementIncome
+    ? Math.ceil(requiredIncomeClp / 2)
+    : requiredIncomeClp;
 
   const primaryIncomeClp = Math.max(0, Number(primaryIncomeInput) || 0);
   const partnerIncomeClp = complementIncome ? Math.max(0, Number(partnerIncomeInput) || 0) : 0;
   const combinedIncomeClp = primaryIncomeClp + partnerIncomeClp;
-  const hasEnteredIncome = primaryIncomeInput.trim() !== '' || (complementIncome && partnerIncomeInput.trim() !== '');
+  const hasEnteredIncome =
+    primaryIncomeInput.trim() !== '' ||
+    (complementIncome && partnerIncomeInput.trim() !== '');
   const meetsThreshold = requiredIncomeClp > 0 && combinedIncomeClp >= requiredIncomeClp;
   const actualRatio = monthlyBaseClp > 0 ? combinedIncomeClp / monthlyBaseClp : 0;
 
@@ -184,7 +190,9 @@ export function RentCalculatorPage() {
     const lines = [
       `Calculadora ${multiplier}x Arriendo Chile`,
       `• Arriendo: ${rentLine}`,
-      includeGc ? `• Gastos comunes incluidos: ${formatClp(commonExpensesClp)}` : '• Sin gastos comunes en la base',
+      includeGc
+        ? `• Gastos comunes incluidos: ${formatClp(commonExpensesClp)}`
+        : '• Sin gastos comunes en la base',
       `• Renta líquida requerida (${multiplier}x): ${formatClp(requiredIncomeClp)}`,
       ...(complementIncome
         ? [`• Con complemento de renta (2 personas): ~${formatClp(perPersonTargetClp)} c/u`]
@@ -210,28 +218,41 @@ export function RentCalculatorPage() {
 
   return (
     <Stack spacing={3}>
-      <Box
+      <Paper
+        variant="outlined"
         sx={{
-          p: 3,
-          borderRadius: 2,
-          bgcolor: '#0F172A',
+          p: { xs: 2.5, sm: 3.25 },
+          bgcolor: designTokens.navy,
+          borderColor: designTokens.navy,
           color: '#FFFFFF',
         }}
       >
-        <Typography variant="h5" fontWeight={700} gutterBottom color="#FFFFFF">
+        <Typography
+          variant="h5"
+          component="h1"
+          fontWeight={700}
+          color="#FFFFFF"
+          sx={{ mb: 0.75 }}
+        >
           Calculadora 3x Arriendo Chile (CLP / UF) + Checklist de Documentos
         </Typography>
-        <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
+        <Typography variant="body2" sx={{ color: designTokens.onNavyMuted, maxWidth: '68ch' }}>
           Calcula al instante la renta líquida exigida para arrendar en Chile y revisa qué
           documentos necesitas según tu perfil laboral.
         </Typography>
-      </Box>
+      </Paper>
 
       {/* Calculator Card */}
       <Card variant="outlined">
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Stack spacing={2.5}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              flexWrap="wrap"
+              gap={1}
+            >
               <Typography variant="subtitle1" fontWeight={600}>
                 1. Calcula tu renta líquida requerida
               </Typography>
@@ -255,30 +276,49 @@ export function RentCalculatorPage() {
               <TextField
                 label={currency === 'UF' ? 'Arriendo mensual (UF)' : 'Arriendo mensual (CLP)'}
                 type="number"
-                inputProps={{ min: 0, step: currency === 'UF' ? 0.5 : 10000 }}
+                inputProps={{
+                  min: 0,
+                  step: currency === 'UF' ? 0.5 : 10000,
+                  inputMode: currency === 'UF' ? 'decimal' : 'numeric',
+                }}
                 value={rentInput}
                 onChange={(e) => setRentInput(e.target.value)}
+                helperText={
+                  currency === 'CLP' && rentClp > 0
+                    ? `${formatClp(rentClp)} CLP`
+                    : currency === 'UF' && rawRent > 0
+                      ? `Equivale a ${formatClp(rentClp)} CLP`
+                      : undefined
+                }
                 fullWidth
               />
               {currency === 'UF' && (
                 <TextField
                   label="Valor UF (CLP)"
                   type="number"
-                  inputProps={{ min: 1, step: 100 }}
+                  inputProps={{ min: 1, step: 100, inputMode: 'numeric' }}
                   value={ufValueInput}
                   onChange={(e) => setUfValueInput(e.target.value)}
+                  helperText={`${formatClp(ufValueClp)} CLP por UF`}
                   fullWidth
                 />
               )}
             </Stack>
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={2}
+              alignItems={{ sm: 'flex-start' }}
+            >
               <TextField
                 label="Gastos comunes (CLP, opcional)"
                 type="number"
-                inputProps={{ min: 0, step: 5000 }}
+                inputProps={{ min: 0, step: 5000, inputMode: 'numeric' }}
                 value={commonExpensesInput}
                 onChange={(e) => setCommonExpensesInput(e.target.value)}
+                helperText={
+                  commonExpensesClp > 0 ? `${formatClp(commonExpensesClp)} CLP` : undefined
+                }
                 fullWidth
               />
               <FormControlLabel
@@ -286,7 +326,7 @@ export function RentCalculatorPage() {
                   <Switch checked={includeGc} onChange={(e) => setIncludeGc(e.target.checked)} />
                 }
                 label="Incluir gastos comunes"
-                sx={{ flexShrink: 0 }}
+                sx={{ flexShrink: 0, pt: { sm: 0.25 } }}
               />
             </Stack>
 
@@ -327,27 +367,33 @@ export function RentCalculatorPage() {
             <Box
               sx={{
                 p: 2.5,
-                borderRadius: 2,
-                border: '1px solid #A7F3D0',
-                bgcolor: '#ECFDF5',
+                borderRadius: 1.5,
+                border: `1px solid ${designTokens.emeraldBorder}`,
+                bgcolor: designTokens.emeraldSoft,
               }}
             >
-              <Typography variant="caption" fontWeight={600} color="#047857">
+              <Typography
+                variant="caption"
+                fontWeight={600}
+                sx={{ color: designTokens.emeraldDark }}
+              >
                 Renta líquida mínima requerida ({multiplier}x)
               </Typography>
               <Typography
                 variant="h4"
                 fontWeight={800}
-                color="#0F172A"
-                sx={{ fontVariantNumeric: 'tabular-nums' }}
+                color="text.primary"
+                sx={{ fontVariantNumeric: 'tabular-nums', my: 0.25 }}
               >
                 {formatClp(requiredIncomeClp)}
               </Typography>
               <Typography
                 variant="caption"
-                color="#334155"
+                sx={{
+                  color: designTokens.slateText,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
                 display="block"
-                sx={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 Base mensual: {formatClp(monthlyBaseClp)}
                 {currency === 'UF' ? ` (${rawRent} UF = ${formatClp(rentClp)})` : ''}
@@ -356,9 +402,11 @@ export function RentCalculatorPage() {
                 <Typography
                   variant="body2"
                   fontWeight={700}
-                  color="#047857"
                   mt={1}
-                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  sx={{
+                    color: designTokens.emeraldDark,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
                 >
                   Meta dividida en 2 personas: {formatClp(perPersonTargetClp)} c/u
                 </Typography>
@@ -371,8 +419,12 @@ export function RentCalculatorPage() {
                 label="Tu renta líquida mensual (CLP)"
                 type="number"
                 placeholder="Ej: 2200000"
+                inputProps={{ min: 0, inputMode: 'numeric' }}
                 value={primaryIncomeInput}
                 onChange={(e) => setPrimaryIncomeInput(e.target.value)}
+                helperText={
+                  primaryIncomeClp > 0 ? `${formatClp(primaryIncomeClp)} CLP` : undefined
+                }
                 fullWidth
               />
               {complementIncome && (
@@ -380,8 +432,12 @@ export function RentCalculatorPage() {
                   label="Renta líquida co-postulante (CLP)"
                   type="number"
                   placeholder="Ej: 1500000"
+                  inputProps={{ min: 0, inputMode: 'numeric' }}
                   value={partnerIncomeInput}
                   onChange={(e) => setPartnerIncomeInput(e.target.value)}
+                  helperText={
+                    partnerIncomeClp > 0 ? `${formatClp(partnerIncomeClp)} CLP` : undefined
+                  }
                   fullWidth
                 />
               )}
@@ -414,79 +470,105 @@ export function RentCalculatorPage() {
 
       {/* Interactive Document Checklist */}
       <Card variant="outlined">
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Stack spacing={2}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              flexWrap="wrap"
+              gap={1}
+            >
               <Typography variant="subtitle1" fontWeight={600}>
                 2. Checklist de documentos para arrendar en Chile
               </Typography>
               <Chip
                 size="small"
+                color={checkedCount === currentDocs.length ? 'success' : 'default'}
                 variant="outlined"
                 label={`${checkedCount} de ${currentDocs.length} listos`}
                 sx={{ fontVariantNumeric: 'tabular-nums' }}
               />
             </Stack>
 
-            <Tabs
-              value={profile}
-              onChange={(_, val: ChecklistProfile) => setProfile(val)}
-              variant="scrollable"
-              scrollButtons="auto"
-              aria-label="Perfil laboral para checklist"
-            >
-              <Tab value="dependent" label="Trabajador Dependiente" />
-              <Tab value="independent" label="Trabajador Independiente" />
-              <Tab value="foreigner" label="Extranjero" />
-            </Tabs>
+            <Box sx={{ borderBottom: `1px solid ${designTokens.border}` }}>
+              <Tabs
+                value={profile}
+                onChange={(_, val: ChecklistProfile) => setProfile(val)}
+                variant="scrollable"
+                scrollButtons="auto"
+                aria-label="Perfil laboral para checklist"
+              >
+                <Tab value="dependent" label="Trabajador Dependiente" />
+                <Tab value="independent" label="Trabajador Independiente" />
+                <Tab value="foreigner" label="Extranjero" />
+              </Tabs>
+            </Box>
 
             <Stack spacing={1}>
-              {currentDocs.map((doc) => (
-                <Box
-                  key={doc.id}
-                  sx={{
-                    p: 1.25,
-                    border: 1,
-                    borderColor: 'divider',
-                    borderRadius: 1,
-                  }}
-                >
-                  <Stack
-                    direction="row"
-                    justifyContent="space-between"
-                    alignItems="center"
-                    spacing={1}
+              {currentDocs.map((doc) => {
+                const isChecked = Boolean(checkedIds[doc.id]);
+                const isTipOpen = Boolean(openTipIds[doc.id]);
+
+                return (
+                  <Box
+                    key={doc.id}
+                    sx={{
+                      p: 1.5,
+                      border: `1px solid ${
+                        isChecked ? designTokens.emeraldBorder : designTokens.border
+                      }`,
+                      bgcolor: isChecked
+                        ? 'rgba(236, 253, 245, 0.5)'
+                        : designTokens.surfaceWhite,
+                      borderRadius: 1,
+                      transition: 'border-color 150ms cubic-bezier(0.16, 1, 0.3, 1)',
+                    }}
                   >
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={Boolean(checkedIds[doc.id])}
-                          onChange={() => toggleDoc(doc.id)}
-                        />
-                      }
-                      label={<Typography variant="body2">{doc.label}</Typography>}
-                    />
-                    <Button
-                      size="small"
-                      variant="text"
-                      startIcon={<HelpOutlineIcon />}
-                      onClick={() => toggleTip(doc.id)}
-                      sx={{ flexShrink: 0 }}
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={0.75}
                     >
-                      ¿Dónde lo descargo?
-                    </Button>
-                  </Stack>
-                  <Collapse in={Boolean(openTipIds[doc.id])}>
-                    <Alert severity="info" variant="outlined" sx={{ mt: 1 }}>
-                      {doc.tip}
-                    </Alert>
-                  </Collapse>
-                </Box>
-              ))}
+                      <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={
+                          <Checkbox
+                            checked={isChecked}
+                            onChange={() => toggleDoc(doc.id)}
+                          />
+                        }
+                        label={
+                          <Typography variant="body2" fontWeight={isChecked ? 600 : 400}>
+                            {doc.label}
+                          </Typography>
+                        }
+                      />
+                      <Button
+                        size="small"
+                        variant="text"
+                        startIcon={<HelpOutlineIcon />}
+                        aria-expanded={isTipOpen}
+                        onClick={() => toggleTip(doc.id)}
+                        sx={{ flexShrink: 0, alignSelf: { xs: 'flex-end', sm: 'center' } }}
+                      >
+                        ¿Dónde lo descargo?
+                      </Button>
+                    </Stack>
+                    <Collapse in={isTipOpen}>
+                      <Alert severity="info" variant="outlined" sx={{ mt: 1 }}>
+                        {doc.tip}
+                      </Alert>
+                    </Collapse>
+                  </Box>
+                );
+              })}
             </Stack>
 
             <Button
               variant="contained"
+              size="large"
               startIcon={<ContentCopyIcon />}
               onClick={() => void handleCopyWhatsApp()}
               fullWidth
@@ -503,24 +585,23 @@ export function RentCalculatorPage() {
       <Card
         variant="outlined"
         sx={{
-          borderColor: '#0F172A',
-          bgcolor: '#0F172A',
+          borderColor: designTokens.navy,
+          bgcolor: designTokens.navy,
           color: '#FFFFFF',
-          borderRadius: 2,
         }}
       >
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             justifyContent="space-between"
             alignItems={{ xs: 'flex-start', sm: 'center' }}
-            spacing={1.5}
+            spacing={2}
           >
             <Box>
-              <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF">
+              <Typography variant="subtitle1" fontWeight={700} color="#FFFFFF">
                 ¿Eres corredor? Evalúa postulantes en 5 minutos gratis
               </Typography>
-              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.78)' }}>
+              <Typography variant="body2" sx={{ color: designTokens.onNavyMuted }}>
                 Recibe documentos ordenados, cruza liquidaciones con AFP y envía una Ficha lista al
                 propietario.
               </Typography>
@@ -529,12 +610,8 @@ export function RentCalculatorPage() {
               component={RouterLink}
               to="/register"
               variant="contained"
-              size="small"
-              sx={{
-                flexShrink: 0,
-                bgcolor: '#059669',
-                '&:hover': { bgcolor: '#047857' },
-              }}
+              color="primary"
+              sx={{ flexShrink: 0 }}
             >
               Crear cuenta gratis
             </Button>

@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Box, Button, Container, Stack, Typography } from '@mui/material';
+import { Alert, Button, Container, Paper, Stack, Typography } from '@mui/material';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -27,22 +27,32 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   override render() {
     if (this.state.hasError) {
       return (
-        <Container maxWidth="sm" sx={{ py: 6 }}>
-          <Stack spacing={2}>
-            <Alert severity="error">
-              <Typography variant="subtitle1" fontWeight={600}>
-                Ocurrió un error inesperado
-              </Typography>
-              <Typography variant="body2">
-                No pudimos mostrar esta vista. Intenta recargar la página para continuar.
-              </Typography>
-            </Alert>
-            <Box>
-              <Button variant="outlined" onClick={this.handleReset}>
-                Reintentar
-              </Button>
-            </Box>
-          </Stack>
+        <Container maxWidth="sm" sx={{ py: 8 }}>
+          <Paper variant="outlined" sx={{ p: 3.5 }}>
+            <Stack spacing={2.5}>
+              <Alert severity="error">
+                <Typography variant="subtitle1" fontWeight={600}>
+                  Ocurrió un error inesperado
+                </Typography>
+                <Typography variant="body2">
+                  No pudimos mostrar esta vista. Intenta recargar la página para continuar.
+                </Typography>
+              </Alert>
+              <Stack direction="row" spacing={1.5}>
+                <Button variant="contained" onClick={this.handleReset}>
+                  Reintentar
+                </Button>
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    window.location.assign('/dashboard');
+                  }}
+                >
+                  Ir al panel principal
+                </Button>
+              </Stack>
+            </Stack>
+          </Paper>
         </Container>
       );
     }

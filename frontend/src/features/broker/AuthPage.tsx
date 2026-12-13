@@ -18,7 +18,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import {
   getGoogleOAuthStartUrl,
   useLoginMutation,
@@ -26,6 +25,8 @@ import {
 } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../app/auth';
+import { UmbralLogo } from '../../shared/components/UmbralLogo';
+import { designTokens } from '../../theme';
 
 export interface AuthPageProps {
   mode: 'login' | 'register';
@@ -133,44 +134,124 @@ export function AuthPage({ mode }: AuthPageProps) {
       sx={{
         minHeight: '100vh',
         bgcolor: 'background.default',
-        display: 'flex',
-        alignItems: 'center',
-        py: 6,
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) minmax(0, 1.05fr)' },
       }}
     >
-      <Container maxWidth="xs">
-        <Stack spacing={2.5} alignItems="center" sx={{ mb: 3 }}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Box
-              sx={{
-                width: 34,
-                height: 34,
-                borderRadius: 1.5,
-                bgcolor: 'primary.main',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <VerifiedUserOutlinedIcon sx={{ fontSize: 20, color: '#FFFFFF' }} />
-            </Box>
-            <Typography variant="h6" fontWeight={700} color="secondary.main">
-              Arrendatario Express
-            </Typography>
+      {/* Desktop Umbral Brand Cover Panel (Umbral.pdf p.1) */}
+      <Box
+        sx={{
+          display: { xs: 'none', md: 'flex' },
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          bgcolor: designTokens.navy,
+          color: '#FFFFFF',
+          p: { md: 5, lg: 7 },
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <Box sx={{ position: 'relative', zIndex: 1 }}>
+          <UmbralLogo variant="inverse" height={30} />
+          <Typography
+            variant="caption"
+            sx={{
+              display: 'block',
+              mt: 4,
+              color: designTokens.lightOnNavy,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+            }}
+          >
+            POSTULACIONES DE ARRIENDO / CHILE
+          </Typography>
+          <Typography
+            variant="h2"
+            component="p"
+            sx={{
+              mt: 1.5,
+              color: '#FFFFFF',
+              maxWidth: 420,
+              fontSize: { md: '2rem', lg: '2.35rem' },
+              lineHeight: 1.15,
+            }}
+          >
+            Del primer mensaje a la ficha del postulante.
+          </Typography>
+          <Typography
+            variant="body1"
+            sx={{
+              mt: 2.5,
+              color: designTokens.onNavyMuted,
+              maxWidth: 400,
+              lineHeight: 1.6,
+            }}
+          >
+            Comparte un enlace por WhatsApp, revisa los antecedentes y presenta cada postulación al
+            propietario con la marca de tu corredora.
+          </Typography>
+        </Box>
+
+        {/* Concentric Umbral Arch Artwork (from portada.png) */}
+        <Box
+          aria-hidden="true"
+          sx={{
+            position: 'relative',
+            zIndex: 0,
+            mt: 4,
+            mb: -7,
+            mx: 'auto',
+            width: '100%',
+            maxWidth: 320,
+            lineHeight: 0,
+          }}
+        >
+          <svg
+            viewBox="0 0 320 260"
+            width="320"
+            height="260"
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+          >
+            <path d="M10 260V150C10 67 77 0 160 0S310 67 310 150V260Z" fill="#20316A" />
+            <path d="M40 260V155C40 88 94 34 160 34S280 88 280 155V260Z" fill="#304CB2" />
+            <path d="M70 260V160C70 110 110 70 160 70S250 110 250 160V260Z" fill="#6B86DF" />
+            <path d="M100 260V165C100 132 127 105 160 105S220 132 220 165V260Z" fill="#B6C7F7" />
+            <path d="M124 260V172C124 152 140 136 160 136S196 152 196 172V260Z" fill="#F8F6F0" />
+            <path d="M132 184L188 164V260H132Z" fill="#FFC565" />
+          </svg>
+        </Box>
+      </Box>
+
+      {/* Form Column */}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          py: { xs: 5, md: 6 },
+          px: { xs: 2, sm: 3 },
+        }}
+      >
+        <Container maxWidth="xs" disableGutters>
+          <Stack
+            spacing={1}
+            alignItems="center"
+            sx={{ mb: 3, display: { xs: 'flex', md: 'none' } }}
+          >
+            <UmbralLogo variant="default" height={28} />
           </Stack>
-        </Stack>
-        <Paper variant="outlined" sx={{ p: 4 }}>
-          <Stack spacing={3}>
-            <Box>
-              <Typography variant="h5" component="h1" gutterBottom>
-                {isRegister ? 'Crear cuenta de corredor' : 'Iniciar sesión'}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {isRegister
-                  ? 'Comienza con 3 evaluaciones gratuitas de postulantes en arriendo.'
-                  : 'Ingresa a tu panel de Arrendatario Express.'}
-              </Typography>
-            </Box>
+          <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 } }}>
+            <Stack spacing={3}>
+              <Box>
+                <Typography variant="h5" component="h1" gutterBottom>
+                  {isRegister ? 'Crear cuenta de corredor' : 'Iniciar sesión'}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {isRegister
+                    ? 'Comienza con 3 evaluaciones gratuitas de postulantes en arriendo.'
+                    : 'Ingresa a tu panel de Umbral.'}
+                </Typography>
+              </Box>
 
             {activeAlertMessage ? (
               <Alert severity={oauthErrorCode === 'cancelled' ? 'info' : 'error'}>
@@ -285,10 +366,11 @@ export function AuthPage({ mode }: AuthPageProps) {
                   </Link>
                 </>
               )}
-            </Typography>
-          </Stack>
-        </Paper>
-      </Container>
+              </Typography>
+            </Stack>
+          </Paper>
+        </Container>
+      </Box>
     </Box>
   );
 }

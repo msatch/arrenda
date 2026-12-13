@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
   Grid2 as Grid,
   Paper,
   Stack,
@@ -18,6 +17,7 @@ import {
   useCreateCheckoutMutation,
 } from '../../api/billing';
 import { ApiError } from '../../api/client';
+import { PlansGridSkeleton } from '../../shared/components/PageSkeleton';
 import type {
   BillingProvider,
   CreateCheckoutResponse,
@@ -25,6 +25,7 @@ import type {
   PlanTier,
 } from '../../shared/types/domain';
 import { formatClp } from '../../shared/utils/chile';
+import { designTokens } from '../../theme';
 
 const DEFAULT_PLANS: PlanOffer[] = [
   {
@@ -73,10 +74,11 @@ const PLAN_LABELS: Record<PlanTier, string> = {
 };
 
 export function BillingPage() {
-  const { data, isLoading, isError } = useBillingSummaryQuery();
+  const { data, isLoading, isError, refetch } = useBillingSummaryQuery();
   const checkoutMutation = useCreateCheckoutMutation();
 
   const [provider, setProvider] = useState<BillingProvider>('mercadopago');
+  const [pendingTier, setPendingTier] = useState<PlanTier | null>(null);
   const [checkoutResult, setCheckoutResult] =
     useState<CreateCheckoutResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function BillingPage() {
   const handleCheckout = async (planTier: Exclude<PlanTier, 'free'>) => {
     setErrorMessage(null);
     setCheckoutResult(null);
+    setPendingTier(planTier);
     try {
       const response = await checkoutMutation.mutateAsync({
         plan_tier: planTier,
@@ -98,20 +101,25 @@ export function BillingPage() {
           ? error.message
           : 'No pudimos iniciar el pago. Intenta nuevamente.',
       );
+    } finally {
+      setPendingTier(null);
     }
   };
 
   if (isLoading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <PlansGridSkeleton />;
   }
 
   if (isError || !data) {
     return (
-      <Alert severity="error">
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" size="small" onClick={() => void refetch()}>
+            Reintentar
+          </Button>
+        }
+      >
         No pudimos cargar tu información de planes y créditos. Intenta recargar la página.
       </Alert>
     );
@@ -120,7 +128,7 @@ export function BillingPage() {
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h5" component="h1" gutterBottom>
+        <Typography variant="h5" component="h1" sx={{ mb: 0.5 }}>
           Planes y créditos de evaluación
         </Typography>
         <Typography variant="body2" color="text.secondary">
@@ -131,10 +139,10 @@ export function BillingPage() {
       <Paper
         variant="outlined"
         sx={{
-          p: 3,
-          bgcolor: '#0F172A',
+          p: { xs: 2.5, sm: 3 },
+          bgcolor: designTokens.navy,
           color: '#FFFFFF',
-          borderColor: '#0F172A',
+          borderColor: designTokens.navy,
         }}
       >
         <Stack
@@ -144,7 +152,7 @@ export function BillingPage() {
           alignItems={{ xs: 'flex-start', sm: 'center' }}
         >
           <Box>
-            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.72)' }}>
+            <Typography variant="caption" sx={{ color: designTokens.onNavyMuted }}>
               Plan actual
             </Typography>
             <Typography variant="h6" sx={{ color: '#FFFFFF', fontWeight: 700 }}>
@@ -154,7 +162,7 @@ export function BillingPage() {
           <Chip
             label={`${data.credits_remaining} evaluaciones disponibles`}
             color={data.credits_remaining > 0 ? 'success' : 'warning'}
-            sx={{ fontWeight: 700 }}
+            sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
           />
         </Stack>
       </Paper>
@@ -215,9 +223,11 @@ export function BillingPage() {
         {plans.map((plan) => {
           const isCurrent = data.plan_tier === plan.plan_tier;
           const isFree = plan.plan_tier === 'free';
+          const isRecommended = plan.plan_tier === 'independiente';
+          const isThisPending = pendingTier === plan.plan_tier && checkoutMutation.isPending;
 
           return (
-            <Grid key={plan.plan_tier} size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid key={plan.plan_tier} size={{ xs: 12, sm: 6, lg: 3 }}>
               <Paper
                 variant="outlined"
                 sx={{
@@ -226,20 +236,35 @@ export function BillingPage() {
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
+                  borderColor: isRecommended
+                    ? designTokens.emeraldBorder
+                    : designTokens.border,
+                  bgcolor: isRecommended
+                    ? 'rgba(236, 253, 245, 0.35)'
+                    : designTokens.surfaceWhite,
                 }}
               >
                 <Stack spacing={1.5}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                    <Typography variant="subtitle1" fontWeight={600}>
+                  <Stack
+                    direction="row"
+                    justifyContent="space-between"
+                    alignItems="center"
+                    spacing={1}
+                    flexWrap="wrap"
+                    useFlexGap
+                  >
+                    <Typography variant="subtitle1" fontWeight={700}>
                       {plan.name}
                     </Typography>
                     {isCurrent ? (
                       <Chip label="Actual" size="small" variant="outlined" />
+                    ) : isRecommended ? (
+                      <Chip label="Recomendado" size="small" color="success" />
                     ) : null}
                   </Stack>
 
                   <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    <Typography variant="h5" fontWeight={600}>
+                    <Typography variant="h5" fontWeight={700}>
                       {plan.price_clp === 0
                         ? 'Gratis'
                         : `${formatClp(plan.price_clp)} CLP`}
@@ -270,7 +295,7 @@ export function BillingPage() {
                         )
                       }
                     >
-                      {checkoutMutation.isPending
+                      {isThisPending
                         ? 'Iniciando pago...'
                         : `Elegir ${plan.name}`}
                     </Button>

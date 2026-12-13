@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -83,6 +83,21 @@ describe('App routing shells', () => {
     expect(
       screen.getByRole('heading', { name: /crear cuenta de corredor/i }),
     ).toBeInTheDocument();
+  });
+
+  it('opens responsive mobile navigation drawer in BrokerLayout', () => {
+    setStoredAuthToken('test-jwt-token');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    renderRoute('/dashboard');
+    fireEvent.click(screen.getByRole('button', { name: /abrir menú de navegación/i }));
+    expect(screen.getByText('Navegación')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /cerrar sesión/i })).toBeInTheDocument();
   });
 
   it('renders Google Sign-In button with return_to and displays Chilean Spanish OAuth alerts', () => {

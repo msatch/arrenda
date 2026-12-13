@@ -7,13 +7,14 @@ import {
   CardContent,
   Checkbox,
   Chip,
-  CircularProgress,
   FormControlLabel,
   Stack,
   Typography,
 } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { PublicCardSkeleton } from '../../shared/components/PageSkeleton';
 import type { Document } from '../../shared/types/domain';
+import { designTokens } from '../../theme';
 import { getDelegatePortal, type DelegatePortalResponse } from './api';
 import {
   getEmploymentLabel,
@@ -68,14 +69,7 @@ export function DelegateUploadPage() {
   };
 
   if (loading) {
-    return (
-      <Stack alignItems="center" py={6} spacing={2}>
-        <CircularProgress />
-        <Typography variant="body2" color="text.secondary">
-          Cargando enlace privado...
-        </Typography>
-      </Stack>
-    );
+    return <PublicCardSkeleton rows={3} />;
   }
 
   if (error || !data) {
@@ -99,22 +93,31 @@ export function DelegateUploadPage() {
 
   return (
     <Stack spacing={3}>
-      <Card variant="outlined" sx={{ borderColor: '#E2E8F0', borderRadius: 2, overflow: 'hidden' }}>
-        <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2.5, py: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Box sx={{ bgcolor: designTokens.navy, color: '#FFFFFF', px: 2.5, py: 2 }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
+            spacing={1}
+          >
             <Typography variant="h6" fontWeight={700} color="#FFFFFF">
               Carga privada de documentos
             </Typography>
             <Chip
               size="small"
               label={roleLabel}
-              sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 600 }}
+              sx={{
+                bgcolor: designTokens.emeraldSoft,
+                color: designTokens.emeraldText,
+                fontWeight: 600,
+              }}
             />
           </Stack>
         </Box>
         <CardContent sx={{ p: 2.5 }}>
           <Stack spacing={0.5}>
-            <Typography variant="body2" fontWeight={600} color="#0F172A">
+            <Typography variant="body2" fontWeight={600} color="text.primary">
               Propiedad: {property.title} ({property.comuna})
             </Typography>
             <Typography variant="body2" color="text.secondary">
@@ -132,10 +135,12 @@ export function DelegateUploadPage() {
       <Card variant="outlined">
         <CardContent>
           <FormControlLabel
+            sx={{ alignItems: 'flex-start', m: 0 }}
             control={
               <Checkbox
                 checked={consentAccepted}
                 onChange={(e) => setConsentAccepted(e.target.checked)}
+                sx={{ pt: 0, mr: 0.75 }}
               />
             }
             label={<Typography variant="body2">{LEY_21719_CONSENT_TEXT}</Typography>}

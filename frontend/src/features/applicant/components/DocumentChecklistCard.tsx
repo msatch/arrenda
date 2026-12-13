@@ -6,8 +6,10 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Collapse,
   LinearProgress,
+  Paper,
   Stack,
   Typography,
 } from '@mui/material';
@@ -17,6 +19,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import type { Document, DocumentType } from '../../../shared/types/domain';
+import { designTokens } from '../../../theme';
 import {
   completePublicDocumentUpload,
   presignPublicDocumentUpload,
@@ -164,23 +167,36 @@ export function DocumentChecklistCard({
 
   return (
     <Stack spacing={2}>
-      <Box
+      <Paper
+        variant="outlined"
         sx={{
           p: 2,
-          borderRadius: 2,
-          border: '1px solid #E2E8F0',
-          bgcolor: '#F8FAFC',
+          bgcolor:
+            progressPercent === 100
+              ? designTokens.emeraldSoft
+              : designTokens.surfaceWhite,
+          borderColor:
+            progressPercent === 100
+              ? designTokens.emeraldBorder
+              : designTokens.border,
         }}
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
-          <Typography variant="subtitle2" fontWeight={700} color="#0F172A">
+          <Typography
+            variant="subtitle2"
+            fontWeight={700}
+            color="text.primary"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+          >
             {completedCount} de {requiredDocs.length} documentos listos
           </Typography>
           <Typography
             variant="caption"
             fontWeight={700}
-            color="#059669"
-            sx={{ fontVariantNumeric: 'tabular-nums' }}
+            sx={{
+              color: designTokens.emeraldDark,
+              fontVariantNumeric: 'tabular-nums',
+            }}
           >
             {progressPercent}%
           </Typography>
@@ -188,23 +204,30 @@ export function DocumentChecklistCard({
         <LinearProgress
           variant="determinate"
           value={progressPercent}
+          aria-label="Progreso de carga documental"
           sx={{
             height: 8,
             borderRadius: 99,
-            bgcolor: '#E2E8F0',
+            bgcolor: designTokens.border,
             '& .MuiLinearProgress-bar': {
               borderRadius: 99,
-              bgcolor: '#059669',
+              bgcolor: designTokens.emerald,
             },
           }}
         />
-      </Box>
+      </Paper>
 
       {requiredDocs.map((docType) => {
         const guide = DOCUMENT_GUIDES[docType];
         const existingDoc = latestByType.get(docType);
         const isUploading = uploadingType === docType;
         const feedback = feedbackByType[docType];
+        const isAccepted =
+          existingDoc?.upload_status === 'valid' ||
+          existingDoc?.upload_status === 'uploaded';
+        const isRejected =
+          existingDoc?.upload_status === 'rejected_unreadable' ||
+          existingDoc?.upload_status === 'wrong_type';
 
         const statusChip = (() => {
           if (isUploading) {
@@ -240,14 +263,24 @@ export function DocumentChecklistCard({
         })();
 
         return (
-          <Card key={docType} variant="outlined">
+          <Card
+            key={docType}
+            variant="outlined"
+            sx={{
+              borderColor: isAccepted
+                ? designTokens.emeraldBorder
+                : isRejected
+                  ? designTokens.amberBorder
+                  : designTokens.border,
+            }}
+          >
             <CardContent>
               <Stack spacing={1.5}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"
                   alignItems="flex-start"
-                  spacing={1}
+                  spacing={1.5}
                 >
                   <Box>
                     <Typography variant="subtitle2" fontWeight={600}>
@@ -257,18 +290,29 @@ export function DocumentChecklistCard({
                       {guide.description}
                     </Typography>
                   </Box>
-                  {statusChip}
+                  <Box sx={{ flexShrink: 0 }}>{statusChip}</Box>
                 </Stack>
 
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   <Button
                     component="label"
-                    variant={existingDoc?.upload_status === 'valid' ? 'outlined' : 'contained'}
+                    variant={isAccepted ? 'outlined' : 'contained'}
                     size="small"
-                    startIcon={<CloudUploadOutlinedIcon />}
+                    startIcon={
+                      isUploading ? (
+                        <CircularProgress size={14} color="inherit" />
+                      ) : (
+                        <CloudUploadOutlinedIcon />
+                      )
+                    }
                     disabled={disabled || isUploading}
+                    sx={{ minHeight: { xs: 40, sm: 34 } }}
                   >
-                    {existingDoc ? 'Reemplazar archivo' : 'Subir archivo'}
+                    {isUploading
+                      ? 'Subiendo...'
+                      : existingDoc
+                        ? 'Reemplazar archivo'
+                        : 'Subir archivo'}
                     <input
                       type="file"
                       hidden
@@ -286,7 +330,9 @@ export function DocumentChecklistCard({
                     size="small"
                     variant="text"
                     startIcon={<HelpOutlineIcon />}
+                    aria-expanded={Boolean(openTips[docType])}
                     onClick={() => toggleTip(docType)}
+                    sx={{ minHeight: { xs: 40, sm: 34 } }}
                   >
                     ¿Dónde lo descargo?
                   </Button>
