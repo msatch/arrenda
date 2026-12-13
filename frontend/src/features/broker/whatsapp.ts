@@ -4,7 +4,7 @@ export function buildPublicPropertyUrl(slug: string): string {
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://umbral.cl';
+      : 'https://umbralarriendo.com';
   return `${origin}/p/${slug}`;
 }
 

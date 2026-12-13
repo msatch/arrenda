@@ -203,21 +203,21 @@ run_wizard() {
 TOTAL_STAGES=3
 GCP_PROJECT="${GCP_PROJECT:-macro-incline-418800}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
-PROD_URL="https://d3mqmcxdijt5qh.cloudfront.net"
+PROD_URL="https://umbralarriendo.com"
 
-banner "Arrendatario Express · Google OAuth 2.0 Setup (${GCP_PROJECT})"
+banner "Umbral · Google OAuth 2.0 Setup (${GCP_PROJECT})"
 
 stage "Google Auth Platform · Consent Branding"
 say "Google restricts Web OAuth 2.0 Client creation to the Cloud Console UI."
 open_url "https://console.cloud.google.com/auth/branding?project=${GCP_PROJECT}"
-step "If Google Auth Platform isn't initialized yet, click 'Get started'."
-step "Set App name to 'Arrendatario Express', select your Support email, and choose Audience: 'External'."
-step "Enter your Developer contact email and click Save / Create."
+step "Set App name to 'Umbral', select your Support email, and choose Audience: 'External'."
+step "Under 'Authorized domains', add: umbralarriendo.com"
+step "Enter your Developer contact email and click Save."
 pause "Press Enter once OAuth Branding is saved..."
 
-stage "Google Auth Platform · Create Web OAuth 2.0 Client"
+stage "Google Auth Platform · Create / Update Web OAuth 2.0 Client"
 open_url "https://console.cloud.google.com/auth/clients?project=${GCP_PROJECT}"
-step "Click '+ Create Client' → Application type: 'Web application' → Name: 'Arrendatario Express Web'."
+step "Open your existing Web OAuth client (or '+ Create Client' → 'Web application' → 'Umbral Web')."
 step "Under 'Authorized JavaScript origins', add BOTH URIs:"
 note "    1) ${PROD_URL}"
 note "    2) http://localhost:5173"

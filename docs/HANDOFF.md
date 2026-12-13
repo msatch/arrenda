@@ -25,8 +25,9 @@ All **Phases 0–6** of the V1 roadmap ([`TECHNICAL_ROADMAP.md`](../TECHNICAL_RO
 
 | Component | Identifier / Endpoint | Notes |
 |---|---|---|
-| **CloudFront App & API URL** | `https://d3mqmcxdijt5qh.cloudfront.net` | Serves SPA (`/*`) + proxies `/api/*` (cache disabled) |
-| **Health Check** | `https://d3mqmcxdijt5qh.cloudfront.net/api/v1/health` | Expect `"status": "ok"`, `"database_configured": true` |
+| **Primary Custom Domain (Umbral)** | `https://umbralarriendo.com` (`www.umbralarriendo.com` → 301) | Route 53 Hosted Zone `Z05545541JRXOCIKVVLWI` + DNS-validated ACM TLS (`us-east-1`) |
+| **CloudFront Origin Domain** | `https://d3mqmcxdijt5qh.cloudfront.net` | 301-redirects SPA visits to `https://umbralarriendo.com`; proxies `/api/*` |
+| **Health Check** | `https://umbralarriendo.com/api/v1/health` | Expect `"status": "ok"`, `"database_configured": true` |
 | **CloudFront Distribution ID** | `E1F99U9ASF3WRT` | Invalidated automatically by `deploy-prod.yml` |
 | **API Gateway HTTP API v2** | `https://l7aiglnvt6.execute-api.us-east-1.amazonaws.com` | Direct API origin behind CloudFront |
 | **Lambda Function** | `arrenda-prod-api` | Rust ARM64 `provided.al2023`, 512 MB, 30s timeout |
@@ -69,8 +70,9 @@ Google Sign-In (*"Continuar con Google"*) is implemented end-to-end with OAuth 2
 1. Open **Google Auth Platform → Clients** in Google Cloud Console (e.g. project `macro-incline-418800` or `to1-501122`):  
    `https://console.cloud.google.com/auth/clients?project=macro-incline-418800`
 2. Configure **Branding** (`https://console.cloud.google.com/auth/branding?project=macro-incline-418800`) if not yet set, then click **Create Client → Web application**:
-   - **Authorized JavaScript origins:** `https://d3mqmcxdijt5qh.cloudfront.net` and `http://localhost:5173`
-   - **Authorized redirect URIs:** `https://d3mqmcxdijt5qh.cloudfront.net/api/v1/auth/google/callback` and `http://localhost:5173/api/v1/auth/google/callback` *(or `http://localhost:8080/api/v1/auth/google/callback` when proxying directly)*
+   - **Authorized domains (Branding):** `umbralarriendo.com`
+   - **Authorized JavaScript origins:** `https://umbralarriendo.com` and `http://localhost:5173`
+   - **Authorized redirect URIs:** `https://umbralarriendo.com/api/v1/auth/google/callback` and `http://localhost:5173/api/v1/auth/google/callback` *(or `http://localhost:8080/api/v1/auth/google/callback` when proxying directly)*
 3. Store the Client ID and Client Secret in AWS SSM Parameter Store (`us-east-1`):
 
 ```bash

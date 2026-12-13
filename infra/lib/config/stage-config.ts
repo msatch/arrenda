@@ -28,12 +28,22 @@ export interface StageConfig {
   readonly lambdaMemoryMb: number;
   readonly removalPolicy: RemovalPolicy;
   readonly corsAllowedOrigins: string[];
+  /**
+   * Canonical custom domain registered in Route 53 (`umbralarriendo.com`).
+   */
+  readonly domainName?: string;
+  /**
+   * Route 53 Public Hosted Zone ID for `domainName` (avoids online CDK context lookups in CI).
+   */
+  readonly hostedZoneId?: string;
 }
 
 export interface StageConfigOptions {
   readonly regionOverride?: string;
   readonly accountOverride?: string;
   readonly privateRds?: boolean;
+  readonly domainName?: string;
+  readonly hostedZoneId?: string;
 }
 
 export function getStageConfig(options: StageConfigOptions = {}): StageConfig {
@@ -42,6 +52,8 @@ export function getStageConfig(options: StageConfigOptions = {}): StageConfig {
   const region =
     options.regionOverride ?? process.env.CDK_DEFAULT_REGION ?? 'us-east-1';
   const account = options.accountOverride ?? process.env.CDK_DEFAULT_ACCOUNT;
+  const domainName = options.domainName ?? 'umbralarriendo.com';
+  const hostedZoneId = options.hostedZoneId ?? 'Z05545541JRXOCIKVVLWI';
 
   return {
     stage,
@@ -57,5 +69,7 @@ export function getStageConfig(options: StageConfigOptions = {}): StageConfig {
     lambdaMemoryMb: 512,
     removalPolicy: RemovalPolicy.RETAIN,
     corsAllowedOrigins: ['*'],
+    domainName,
+    hostedZoneId,
   };
 }
